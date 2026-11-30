@@ -1,0 +1,250 @@
+import type { ResultSetHeader, RowDataPacket } from "mysql2";
+import pool from "../config/database.js";
+import type {
+  CreateTaskInput,
+  UpdateTaskInput,
+  Task,
+} from "../types/task.types.js";
+
+interface TaskRow extends RowDataPacket, Task {}
+
+export class TaskServiceError extends Error {
+  constructor(
+    message: string,
+    public statusCode: number,
+  ) {
+    super(message);
+    this.name = "TaskServiceError";
+  }
+}
+
+async function verifyProjectOwnership(
+  projectId: number,
+  userId: number,
+): Promise<void> {
+  const [projects] = await pool.execute<RowDataPacket[]>(
+    "SELECT id FROM projects WHERE id = ? AND owner_id = ?",
+    [projectId, userId],
+  );
+
+  if (projects.length === 0) {
+    throw new TaskServiceError("Project not found", 404);
+  }
+}
+
+function validateTaskStatus(status: unknown): void {
+  const validStatuses = ["todo", "in_progress", "done"];
+
+  if (status !== undefined && !validStatuses.includes(status as string)) {
+    throw new TaskServiceError("Invalid task status", 400);
+  }
+}
+
+function validateTaskPriority(priority: unknown): void {
+  const validPriorities = ["low", "medium", "high"];
+
+  if (priority !== undefined && !validPriorities.includes(priority as string)) {
+    throw new TaskServiceError("Invalid task priority", 400);
+  }
+}
+
+function validateDueDate(date: unknown): void {
+  if (date === undefined || date === null || date === "") {
+    return;
+  }
+
+  if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    throw new TaskServiceError("Invalid due date. Use YYYY-MM-DD format", 400);
+  }
+
+  const parsedDate = new Date(`${date}T00:00:00.000Z`);
+
+  if (
+    Number.isNaN(parsedDate.getTime()) ||
+    parsedDate.toISOString().slice(0, 10) !== date
+  ) {
+    throw new TaskServiceError("Invalid calendar date", 400);
+  }
+}
+
+async function verifyAssignedUser(
+  assignedTo: number | null | undefined,
+): Promise<void> {
+  if (assignedTo === undefined || assignedTo === null) {
+    return;
+  }
+
+  if (!Number.isSafeInteger(assignedTo) || assignedTo <= 0) {
+    throw new TaskServiceError("Invalid assigned user ID", 400);
+  }
+
+  const [users] = await pool.execute<RowDataPacket[]>(
+    "SELECT id FROM users WHERE id = ?",
+    [assignedTo],
+  );
+
+  if (users.length === 0) {
+    throw new TaskServiceError("Assigned user not found", 400);
+  }
+}
+
+export async function createTask(
+  projectId: number,
+  input: CreateTaskInput,
+  userId: number,
+): Promise<Task> {
+  await verifyProjectOwnership(projectId, userId);
+
+  const title = input.title?.trim();
+
+  if (!title) {
+    throw new TaskServiceError("Task title is required", 400);
+  }
+
+  if (title.length > 200) {
+    throw new TaskServiceError("Task title cannot exceed 200 characters", 400);
+  }
+
+  validateTaskPriority(input.priority);
+  validateDueDate(input.due_date);
+  await verifyAssignedUser(input.assigned_to);
+
+  const [result] = await pool.execute<ResultSetHeader>(
+    `INSERT INTO tasks
+      (project_id, title, description, priority, assigned_to, due_date, position)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [
+      projectId,
+      title,
+      input.description?.trim() || null,
+      input.priority ?? "medium",
+      input.assigned_to ?? null,
+      input.due_date ?? null,
+      input.position ?? 0,
+    ],
+  );
+
+  const [tasks] = await pool.execute<TaskRow[]>(
+    "SELECT * FROM tasks WHERE id = ? AND project_id = ?",
+    [result.insertId, projectId],
+  );
+
+  return tasks[0]!;
+}
+
+export async function getProjectTasks(
+  projectId: number,
+  userId: number,
+): Promise<Task[]> {
+  await verifyProjectOwnership(projectId, userId);
+
+  const [tasks] = await pool.execute<TaskRow[]>(
+    "SELECT * FROM tasks WHERE project_id = ? ORDER BY position ASC, created_at ASC",
+    [projectId],
+  );
+
+  return tasks;
+}
+
+export async function getTaskById(
+  taskId: number,
+  userId: number,
+): Promise<Task> {
+  const [tasks] = await pool.execute<TaskRow[]>(
+    `SELECT t.*
+     FROM tasks t
+     INNER JOIN projects p ON p.id = t.project_id
+     WHERE t.id = ? AND p.owner_id = ?`,
+    [taskId, userId],
+  );
+
+  if (tasks.length === 0) {
+    throw new TaskServiceError("Task not found", 404);
+  }
+
+  return tasks[0]!;
+}
+
+export async function updateTask(
+  taskId: number,
+  input: UpdateTaskInput,
+  userId: number,
+): Promise<Task> {
+  //   const existingTask = await getTaskById(taskId, userId);
+
+  await getTaskById(taskId, userId);
+
+  validateTaskStatus(input.status);
+  validateTaskPriority(input.priority);
+  validateDueDate(input.due_date);
+  await verifyAssignedUser(input.assigned_to);
+
+  const updates: string[] = [];
+  const values: unknown[] = [];
+
+  if (input.title !== undefined) {
+    const title = input.title.trim();
+
+    if (!title || title.length > 200) {
+      throw new TaskServiceError(
+        "Task title must contain 1–200 characters",
+        400,
+      );
+    }
+
+    updates.push("title = ?");
+    values.push(title);
+  }
+
+  if (input.description !== undefined) {
+    updates.push("description = ?");
+    values.push(input.description?.trim() || null);
+  }
+
+  if (input.status !== undefined) {
+    updates.push("status = ?");
+    values.push(input.status);
+  }
+
+  if (input.priority !== undefined) {
+    updates.push("priority = ?");
+    values.push(input.priority);
+  }
+
+  if (input.assigned_to !== undefined) {
+    updates.push("assigned_to = ?");
+    values.push(input.assigned_to);
+  }
+
+  if (input.due_date !== undefined) {
+    updates.push("due_date = ?");
+    values.push(input.due_date);
+  }
+
+  if (input.position !== undefined) {
+    updates.push("position = ?");
+    values.push(input.position);
+  }
+
+  if (updates.length === 0) {
+    throw new TaskServiceError("At least one field is required to update", 400);
+  }
+
+  values.push(taskId);
+
+  await pool.execute(
+    `UPDATE tasks SET ${updates.join(", ")} WHERE id = ?`,
+    values as (string | number | null)[],
+  );
+
+  return getTaskById(taskId, userId);
+}
+
+export async function deleteTask(
+  taskId: number,
+  userId: number,
+): Promise<void> {
+  const task = await getTaskById(taskId, userId);
+
+  await pool.execute("DELETE FROM tasks WHERE id = ?", [task.id]);
+}
