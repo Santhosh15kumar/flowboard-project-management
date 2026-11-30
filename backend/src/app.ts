@@ -1,6 +1,7 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
+import authRoutes from "./routes/auth.routes.js";
 
 const app = express();
 
@@ -12,6 +13,8 @@ app.use(cors());
 
 // Parse incoming JSON requests
 app.use(express.json());
+
+app.use("/api/auth", authRoutes);
 
 // Health-check endpoint
 app.get("/api/health", (_req, res) => {
