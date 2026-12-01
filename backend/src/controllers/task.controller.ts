@@ -146,11 +146,31 @@ export async function getAll(req: Request, res: Response): Promise<void> {
       filters.sortOrder = sortOrder as TaskFilters["sortOrder"];
     }
 
-    const tasks = await getProjectTasks(projectId, userId, filters);
+    // Pagination validation
+    const page = req.query.page === undefined ? 1 : Number(req.query.page);
+
+    const limit = req.query.limit === undefined ? 10 : Number(req.query.limit);
+
+    if (!Number.isSafeInteger(page) || page <= 0) {
+      throw new TaskServiceError("Invalid page number", 400);
+    }
+
+    if (!Number.isSafeInteger(limit) || limit <= 0 || limit > 100) {
+      throw new TaskServiceError(
+        "Invalid page size. Limit must be between 1 and 100",
+        400,
+      );
+    }
+
+    // Fetch paginated tasks
+    const result = await getProjectTasks(projectId, userId, filters, {
+      page,
+      limit,
+    });
 
     res.status(200).json({
       success: true,
-      data: tasks,
+      data: result,
     });
   } catch (error) {
     handleError(error, res);

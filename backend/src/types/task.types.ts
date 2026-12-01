@@ -47,3 +47,18 @@ export interface TaskFilters {
   sortBy?: TaskSortBy;
   sortOrder?: SortOrder;
 }
+
+export interface PaginationOptions {
+  page: number;
+  limit: number;
+}
+
+export interface PaginatedTasks {
+  tasks: Task[];
+  pagination: {
+    currentPage: number;
+    pageSize: number;
+    totalItems: number;
+    totalPages: number;
+  };
+}

@@ -5,6 +5,8 @@ import type {
   UpdateTaskInput,
   Task,
   TaskFilters,
+  PaginationOptions,
+  PaginatedTasks,
 } from "../types/task.types.js";
 
 interface TaskRow extends RowDataPacket, Task {}
@@ -137,7 +139,11 @@ export async function getProjectTasks(
   projectId: number,
   userId: number,
   filters: TaskFilters = {},
-): Promise<Task[]> {
+  pagination: PaginationOptions = {
+    page: 1,
+    limit: 10,
+  },
+): Promise<PaginatedTasks> {
   await verifyProjectOwnership(projectId, userId);
 
   let query = "SELECT * FROM tasks WHERE project_id = ?";
@@ -176,11 +182,35 @@ export async function getProjectTasks(
 
   const sortOrder = filters.sortOrder === "DESC" ? "DESC" : "ASC";
 
-  query += ` ORDER BY ${sortBy} ${sortOrder}`;
+  // Count matching tasks
+  const countQuery = query.replace("SELECT *", "SELECT COUNT(*) AS totalItems");
 
-  const [tasks] = await pool.execute<TaskRow[]>(query, values);
+  const [countRows] = await pool.execute<RowDataPacket[]>(countQuery, values);
 
-  return tasks;
+  const totalItems = Number(countRows[0]?.totalItems ?? 0);
+
+  // Calculate pagination
+  const offset = (pagination.page - 1) * pagination.limit;
+  const totalPages = Math.ceil(totalItems / pagination.limit);
+
+  // Fetch only the requested page
+  query += ` ORDER BY ${sortBy} ${sortOrder} LIMIT ? OFFSET ?`;
+
+  const [tasks] = await pool.execute<TaskRow[]>(query, [
+    ...values,
+    pagination.limit,
+    offset,
+  ]);
+
+  return {
+    tasks,
+    pagination: {
+      currentPage: pagination.page,
+      pageSize: pagination.limit,
+      totalItems,
+      totalPages,
+    },
+  };
 }
 
 export async function getTaskById(
