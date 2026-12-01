@@ -34,3 +34,16 @@ export interface Task {
   created_at: Date;
   updated_at: Date;
 }
+
+export type TaskSortBy = "created_at" | "due_date" | "priority" | "title";
+
+export type SortOrder = "ASC" | "DESC";
+
+export interface TaskFilters {
+  search?: string;
+  status?: TaskStatus;
+  priority?: TaskPriority;
+  assigned_to?: number;
+  sortBy?: TaskSortBy;
+  sortOrder?: SortOrder;
+}

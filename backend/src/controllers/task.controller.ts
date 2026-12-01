@@ -8,6 +8,7 @@ import {
   deleteTask,
   TaskServiceError,
 } from "../services/task.service.js";
+import type { TaskFilters } from "../types/task.types.js";
 
 function getAuthenticatedUserId(req: Request): number {
   if (!req.user) {
@@ -70,7 +71,82 @@ export async function getAll(req: Request, res: Response): Promise<void> {
     const userId = getAuthenticatedUserId(req);
     const projectId = parsePositiveId(req.params.projectId!);
 
-    const tasks = await getProjectTasks(projectId, userId);
+    const filters: TaskFilters = {};
+
+    // Search validation
+    if (typeof req.query.search === "string") {
+      filters.search = req.query.search.trim();
+    } else if (req.query.search !== undefined) {
+      throw new TaskServiceError("Invalid search parameter", 400);
+    }
+
+    // Status validation
+    if (req.query.status !== undefined) {
+      const status = req.query.status;
+
+      if (
+        typeof status !== "string" ||
+        !["todo", "in_progress", "done"].includes(status)
+      ) {
+        throw new TaskServiceError("Invalid task status", 400);
+      }
+
+      filters.status = status as TaskFilters["status"];
+    }
+
+    // Priority validation
+    if (req.query.priority !== undefined) {
+      const priority = req.query.priority;
+
+      if (
+        typeof priority !== "string" ||
+        !["low", "medium", "high"].includes(priority)
+      ) {
+        throw new TaskServiceError("Invalid task priority", 400);
+      }
+
+      filters.priority = priority as TaskFilters["priority"];
+    }
+
+    // Assigned user validation
+    if (req.query.assigned_to !== undefined) {
+      const assignedTo = Number(req.query.assigned_to);
+
+      if (!Number.isSafeInteger(assignedTo) || assignedTo <= 0) {
+        throw new TaskServiceError("Invalid assigned user ID", 400);
+      }
+
+      filters.assigned_to = assignedTo;
+    }
+
+    // Sorting validation
+    if (req.query.sortBy !== undefined) {
+      const sortBy = req.query.sortBy;
+
+      if (
+        typeof sortBy !== "string" ||
+        !["created_at", "due_date", "priority", "title"].includes(sortBy)
+      ) {
+        throw new TaskServiceError("Invalid sort field", 400);
+      }
+
+      filters.sortBy = sortBy as TaskFilters["sortBy"];
+    }
+
+    if (req.query.sortOrder !== undefined) {
+      const sortOrder = req.query.sortOrder;
+
+      if (
+        typeof sortOrder !== "string" ||
+        !["ASC", "DESC"].includes(sortOrder)
+      ) {
+        throw new TaskServiceError("Invalid sort order", 400);
+      }
+
+      filters.sortOrder = sortOrder as TaskFilters["sortOrder"];
+    }
+
+    const tasks = await getProjectTasks(projectId, userId, filters);
 
     res.status(200).json({
       success: true,

@@ -4,6 +4,7 @@ import type {
   CreateTaskInput,
   UpdateTaskInput,
   Task,
+  TaskFilters,
 } from "../types/task.types.js";
 
 interface TaskRow extends RowDataPacket, Task {}
@@ -135,13 +136,49 @@ export async function createTask(
 export async function getProjectTasks(
   projectId: number,
   userId: number,
+  filters: TaskFilters = {},
 ): Promise<Task[]> {
   await verifyProjectOwnership(projectId, userId);
 
-  const [tasks] = await pool.execute<TaskRow[]>(
-    "SELECT * FROM tasks WHERE project_id = ? ORDER BY position ASC, created_at ASC",
-    [projectId],
-  );
+  let query = "SELECT * FROM tasks WHERE project_id = ?";
+  const values: (string | number)[] = [projectId];
+
+  // Search tasks by title
+  if (filters.search) {
+    query += " AND title LIKE ?";
+    values.push(`%${filters.search}%`);
+  }
+
+  // Filter by status
+  if (filters.status) {
+    query += " AND status = ?";
+    values.push(filters.status);
+  }
+
+  // Filter by priority
+  if (filters.priority) {
+    query += " AND priority = ?";
+    values.push(filters.priority);
+  }
+
+  // Filter by assigned user
+  if (filters.assigned_to !== undefined) {
+    query += " AND assigned_to = ?";
+    values.push(filters.assigned_to);
+  }
+
+  // Safe sorting
+  const allowedSortColumns = ["created_at", "due_date", "priority", "title"];
+
+  const sortBy = allowedSortColumns.includes(filters.sortBy ?? "")
+    ? filters.sortBy!
+    : "position";
+
+  const sortOrder = filters.sortOrder === "DESC" ? "DESC" : "ASC";
+
+  query += ` ORDER BY ${sortBy} ${sortOrder}`;
+
+  const [tasks] = await pool.execute<TaskRow[]>(query, values);
 
   return tasks;
 }
