@@ -71,6 +71,7 @@ function validateDueDate(date: unknown): void {
 }
 
 async function verifyAssignedUser(
+  projectId: number,
   assignedTo: number | null | undefined,
 ): Promise<void> {
   if (assignedTo === undefined || assignedTo === null) {
@@ -88,6 +89,25 @@ async function verifyAssignedUser(
 
   if (users.length === 0) {
     throw new TaskServiceError("Assigned user not found", 400);
+  }
+
+  const [members] = await pool.execute<RowDataPacket[]>(
+    `SELECT p.id
+     FROM projects p
+     LEFT JOIN project_members pm
+       ON pm.project_id = p.id
+       AND pm.user_id = ?
+     WHERE p.id = ?
+       AND (p.owner_id = ? OR pm.user_id IS NOT NULL)
+     LIMIT 1`,
+    [assignedTo, projectId, assignedTo],
+  );
+
+  if (members.length === 0) {
+    throw new TaskServiceError(
+      "Assigned user must be a member of this project",
+      400,
+    );
   }
 }
 
@@ -110,7 +130,7 @@ export async function createTask(
 
   validateTaskPriority(input.priority);
   validateDueDate(input.due_date);
-  await verifyAssignedUser(input.assigned_to);
+  await verifyAssignedUser(projectId, input.assigned_to);
 
   const [result] = await pool.execute<ResultSetHeader>(
     `INSERT INTO tasks
@@ -237,14 +257,12 @@ export async function updateTask(
   input: UpdateTaskInput,
   userId: number,
 ): Promise<Task> {
-  //   const existingTask = await getTaskById(taskId, userId);
-
-  await getTaskById(taskId, userId);
+  const existingTask = await getTaskById(taskId, userId);
 
   validateTaskStatus(input.status);
   validateTaskPriority(input.priority);
   validateDueDate(input.due_date);
-  await verifyAssignedUser(input.assigned_to);
+  await verifyAssignedUser(existingTask.project_id, input.assigned_to);
 
   const updates: string[] = [];
   const values: unknown[] = [];
