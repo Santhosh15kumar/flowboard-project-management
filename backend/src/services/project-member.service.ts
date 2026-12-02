@@ -4,6 +4,7 @@ import type {
   AddProjectMemberInput,
   ProjectMember,
 } from "../types/project-member.types.js";
+import { insertActivityLog } from "./activity-log.service.js";
 
 export class ProjectMemberServiceError extends Error {
   constructor(
@@ -107,44 +108,59 @@ export async function addProjectMember(
     );
   }
 
-  const [result] = await pool.execute<ResultSetHeader>(
-    `INSERT INTO project_members (project_id, user_id)
-     VALUES (?, ?)`,
-    [projectId, input.user_id],
-  );
+  const connection = await pool.getConnection();
 
-  const [members] = await pool.execute<ProjectMemberRow[]>(
-    `SELECT
-       pm.id,
-       pm.project_id,
-       pm.user_id,
-       u.name,
-       u.email,
-       pm.role,
-       pm.joined_at
-     FROM project_members pm
-     INNER JOIN users u ON u.id = pm.user_id
-     WHERE pm.id = ?`,
-    [result.insertId],
-  );
+  try {
+    await connection.beginTransaction();
 
-  if (members.length === 0) {
-    throw new ProjectMemberServiceError(
-      "Could not retrieve the added project member",
-      500,
+    const [result] = await connection.execute<ResultSetHeader>(
+      `INSERT INTO project_members (project_id, user_id)
+       VALUES (?, ?)`,
+      [projectId, input.user_id],
     );
-  }
 
-  const addedMember = members[0];
+    await insertActivityLog(connection, {
+      project_id: projectId,
+      user_id: userId,
+      action_type: "member_added",
+      details: {
+        member_user_id: input.user_id,
+      },
+    });
 
-  if (!addedMember) {
-    throw new ProjectMemberServiceError(
-      "Could not retrieve the added project member",
-      500,
+    const [members] = await connection.execute<ProjectMemberRow[]>(
+      `SELECT
+         pm.id,
+         pm.project_id,
+         pm.user_id,
+         u.name,
+         u.email,
+         pm.role,
+         pm.joined_at
+       FROM project_members pm
+       INNER JOIN users u ON u.id = pm.user_id
+       WHERE pm.id = ?`,
+      [result.insertId],
     );
-  }
 
-  return addedMember;
+    const addedMember = members[0];
+
+    if (!addedMember) {
+      throw new ProjectMemberServiceError(
+        "Could not retrieve the added project member",
+        500,
+      );
+    }
+
+    await connection.commit();
+
+    return addedMember;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 }
 
 export async function removeProjectMember(
@@ -183,6 +199,15 @@ export async function removeProjectMember(
     if (result.affectedRows === 0) {
       throw new ProjectMemberServiceError("Project member not found", 404);
     }
+
+    await insertActivityLog(connection, {
+      project_id: projectId,
+      user_id: userId,
+      action_type: "member_removed",
+      details: {
+        member_user_id: memberUserId,
+      },
+    });
 
     await connection.commit();
   } catch (error) {

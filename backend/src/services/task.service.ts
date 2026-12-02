@@ -8,6 +8,7 @@ import type {
   PaginationOptions,
   PaginatedTasks,
 } from "../types/task.types.js";
+import { insertActivityLog } from "./activity-log.service.js";
 
 interface TaskRow extends RowDataPacket, Task {}
 
@@ -132,27 +133,51 @@ export async function createTask(
   validateDueDate(input.due_date);
   await verifyAssignedUser(projectId, input.assigned_to);
 
-  const [result] = await pool.execute<ResultSetHeader>(
-    `INSERT INTO tasks
-      (project_id, title, description, priority, assigned_to, due_date, position)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [
-      projectId,
-      title,
-      input.description?.trim() || null,
-      input.priority ?? "medium",
-      input.assigned_to ?? null,
-      input.due_date ?? null,
-      input.position ?? 0,
-    ],
-  );
+  const connection = await pool.getConnection();
 
-  const [tasks] = await pool.execute<TaskRow[]>(
-    "SELECT * FROM tasks WHERE id = ? AND project_id = ?",
-    [result.insertId, projectId],
-  );
+  try {
+    await connection.beginTransaction();
 
-  return tasks[0]!;
+    const [result] = await connection.execute<ResultSetHeader>(
+      `INSERT INTO tasks
+        (project_id, title, description, priority, assigned_to, due_date, position)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        projectId,
+        title,
+        input.description?.trim() || null,
+        input.priority ?? "medium",
+        input.assigned_to ?? null,
+        input.due_date ?? null,
+        input.position ?? 0,
+      ],
+    );
+
+    await insertActivityLog(connection, {
+      project_id: projectId,
+      task_id: result.insertId,
+      user_id: userId,
+      action_type: "task_created",
+      details: {
+        title,
+        priority: input.priority ?? "medium",
+      },
+    });
+
+    const [tasks] = await connection.execute<TaskRow[]>(
+      "SELECT * FROM tasks WHERE id = ? AND project_id = ?",
+      [result.insertId, projectId],
+    );
+
+    await connection.commit();
+
+    return tasks[0]!;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 }
 
 export async function getProjectTasks(
@@ -272,7 +297,7 @@ export async function updateTask(
 
     if (!title || title.length > 200) {
       throw new TaskServiceError(
-        "Task title must contain 1–200 characters",
+        "Task title must contain 1-200 characters",
         400,
       );
     }
@@ -315,14 +340,71 @@ export async function updateTask(
     throw new TaskServiceError("At least one field is required to update", 400);
   }
 
-  values.push(taskId);
+  const connection = await pool.getConnection();
 
-  await pool.execute(
-    `UPDATE tasks SET ${updates.join(", ")} WHERE id = ?`,
-    values as (string | number | null)[],
-  );
+  try {
+    await connection.beginTransaction();
 
-  return getTaskById(taskId, userId);
+    values.push(taskId);
+
+    await connection.execute(
+      `UPDATE tasks SET ${updates.join(", ")} WHERE id = ?`,
+      values as (string | number | null)[],
+    );
+
+    if (input.status !== undefined && input.status !== existingTask.status) {
+      await insertActivityLog(connection, {
+        project_id: existingTask.project_id,
+        task_id: taskId,
+        user_id: userId,
+        action_type: "task_status_changed",
+        details: {
+          old_status: existingTask.status,
+          new_status: input.status,
+        },
+      });
+    }
+
+    if (
+      input.assigned_to !== undefined &&
+      input.assigned_to !== existingTask.assigned_to
+    ) {
+      await insertActivityLog(connection, {
+        project_id: existingTask.project_id,
+        task_id: taskId,
+        user_id: userId,
+        action_type: "task_assigned",
+        details: {
+          old_assigned_to: existingTask.assigned_to,
+          new_assigned_to: input.assigned_to,
+        },
+      });
+    }
+
+    await insertActivityLog(connection, {
+      project_id: existingTask.project_id,
+      task_id: taskId,
+      user_id: userId,
+      action_type: "task_updated",
+      details: {
+        updated_fields: Object.keys(input),
+      },
+    });
+
+    const [tasks] = await connection.execute<TaskRow[]>(
+      "SELECT * FROM tasks WHERE id = ?",
+      [taskId],
+    );
+
+    await connection.commit();
+
+    return tasks[0]!;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 }
 
 export async function deleteTask(
@@ -331,5 +413,29 @@ export async function deleteTask(
 ): Promise<void> {
   const task = await getTaskById(taskId, userId);
 
-  await pool.execute("DELETE FROM tasks WHERE id = ?", [task.id]);
+  const connection = await pool.getConnection();
+
+  try {
+    await connection.beginTransaction();
+
+    await insertActivityLog(connection, {
+      project_id: task.project_id,
+      task_id: task.id,
+      user_id: userId,
+      action_type: "task_deleted",
+      details: {
+        deleted_task_id: task.id,
+        title: task.title,
+      },
+    });
+
+    await connection.execute("DELETE FROM tasks WHERE id = ?", [task.id]);
+
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 }
