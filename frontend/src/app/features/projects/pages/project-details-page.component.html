@@ -51,7 +51,8 @@
               <span class="priority-pill" [class]="'priority-pill priority-' + task.priority">{{ task.priority }}</span>
               <span class="task-assignee">{{ assigneeLabel(task.assigned_to) }}</span>
               <span class="task-date">@if (task.due_date) { Due {{ task.due_date | date: 'MMM d, y' }} } @else { No due date }</span>
-              <div class="task-actions"><button class="icon-button" type="button" (click)="openEditTask(task)" [attr.aria-label]="'Edit ' + task.title">Edit</button><button class="icon-button danger-action" type="button" (click)="requestDelete(task)" [attr.aria-label]="'Delete ' + task.title">Delete</button></div>
+              <div class="task-actions"><button class="icon-button" type="button" (click)="toggleComments(task.id)" [attr.aria-expanded]="activeCommentsTaskId() === task.id" [attr.aria-controls]="'comments-' + task.id">{{ activeCommentsTaskId() === task.id ? 'Hide comments' : 'Comments' }}</button><button class="icon-button" type="button" (click)="openEditTask(task)" [attr.aria-label]="'Edit ' + task.title">Edit</button><button class="icon-button danger-action" type="button" (click)="requestDelete(task)" [attr.aria-label]="'Delete ' + task.title">Delete</button></div>
+              @if (activeCommentsTaskId() === task.id) { <app-task-comments [attr.id]="'comments-' + task.id" [projectId]="currentProject.id" [taskId]="task.id" [currentUserId]="currentUserId()" (commentsChanged)="refreshActivity()" /> }
             </article>
           }
         </div>
@@ -64,6 +65,8 @@
       }
       @if (membersError()) { <p class="assignee-note" role="status">{{ membersError() }} Existing assignee IDs remain available on tasks.</p> }
     </section>
+
+    <app-project-activity class="project-activity" [projectId]="currentProject.id" [refreshKey]="activityRefreshKey()" />
   }
 
   <app-task-dialog [open]="taskDialogOpen()" [mode]="taskDialogMode()" [task]="editingTask()" [loading]="taskDialogLoading()" [loadError]="taskDialogLoadError()" [errorMessage]="taskDialogError()" [saving]="taskSaving()" [assignees]="assigneeOptions()" (dismissed)="closeDialogs()" (retryLoad)="retryEditTask()" (submitted)="submitTask($event)" />

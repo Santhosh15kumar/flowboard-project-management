@@ -22,11 +22,13 @@ import { ProjectMemberService } from '../data-access/project-member.service';
 import { ProjectService } from '../data-access/project.service';
 import { TaskService } from '../../tasks/data-access/task.service';
 import { TaskAssigneeOption, TaskDialogComponent, TaskDialogMode, TaskFormSubmission } from '../../tasks/components/task-dialog/task-dialog.component';
+import { TaskCommentsComponent } from '../../comments/components/task-comments/task-comments.component';
+import { ProjectActivityComponent } from '../../activity/components/project-activity/project-activity.component';
 
 @Component({
   selector: 'app-project-details-page',
   standalone: true,
-  imports: [DatePipe, ReactiveFormsModule, RouterLink, TaskDialogComponent],
+  imports: [DatePipe, ReactiveFormsModule, RouterLink, TaskDialogComponent, TaskCommentsComponent, ProjectActivityComponent],
   templateUrl: './project-details-page.component.html',
   styleUrl: './project-details-page.component.scss',
 })
@@ -44,6 +46,7 @@ export class ProjectDetailsPageComponent implements OnInit {
   readonly projectLoading = signal(true);
   readonly projectNotFound = signal(false);
   readonly projectError = signal('');
+  readonly currentUserId = computed(() => this.auth.user()?.id ?? null);
 
   readonly tasks = signal<Task[]>([]);
   readonly pagination = signal<PaginatedTasks['pagination'] | null>(null);
@@ -57,6 +60,8 @@ export class ProjectDetailsPageComponent implements OnInit {
   readonly sortOrder = signal<TaskSortOrder>('ASC');
   readonly page = signal(1);
   readonly pageSize = signal(10);
+  readonly activeCommentsTaskId = signal<number | null>(null);
+  readonly activityRefreshKey = signal(0);
 
   readonly members = signal<ProjectMember[]>([]);
   readonly membersLoading = signal(false);
@@ -304,6 +309,7 @@ export class ProjectDetailsPageComponent implements OnInit {
         const wasCreate = this.taskDialogMode() === 'create';
         this.taskDialogOpen.set(false);
         if (wasCreate) this.page.set(1);
+        this.refreshActivity();
         this.loadTasks();
       },
       error: (error: unknown) => {
@@ -332,6 +338,7 @@ export class ProjectDetailsPageComponent implements OnInit {
     this.taskService.delete(task.id).pipe(finalize(() => this.deleting.set(false))).subscribe({
       next: () => {
         this.deleteTarget.set(null);
+        this.refreshActivity();
         this.loadTasks();
       },
       error: (error: unknown) => {
@@ -359,6 +366,14 @@ export class ProjectDetailsPageComponent implements OnInit {
 
   statusLabel(status: TaskStatus): string {
     return status === 'todo' ? 'To Do' : status === 'in_progress' ? 'In Progress' : 'Done';
+  }
+
+  toggleComments(taskId: number): void {
+    this.activeCommentsTaskId.update((current) => current === taskId ? null : taskId);
+  }
+
+  refreshActivity(): void {
+    this.activityRefreshKey.update((current) => current + 1);
   }
 
   private loadTaskForEdit(id: number): void {

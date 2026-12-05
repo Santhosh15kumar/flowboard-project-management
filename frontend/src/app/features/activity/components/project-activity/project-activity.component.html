@@ -1,0 +1,16 @@
+<section class="activity-panel" aria-labelledby="activity-heading">
+  <header class="activity-heading"><div><p class="eyebrow">PROJECT HISTORY</p><h2 id="activity-heading">Activity</h2><p>Updates and actions across this project.</p></div></header>
+  @if (loading()) {
+    <div class="activity-state" role="status"><span class="spinner" aria-hidden="true"></span><span>Loading activity...</span></div>
+  } @else if (error()) {
+    <div class="activity-state error-state" role="alert"><p>{{ error() }}</p><button class="secondary-button" type="button" (click)="loadActivity()">Try again</button></div>
+  } @else if (events().length === 0) {
+    <div class="activity-state empty-state"><span class="history-icon" aria-hidden="true">↻</span><h3>No activity yet</h3><p>Project updates will appear here as work happens.</p></div>
+  } @else {
+    <ol class="activity-list">
+      @for (event of events(); track event.id) {
+        <li class="activity-item"><span class="event-marker" aria-hidden="true"></span><div class="event-copy"><p><strong>{{ event.actor_name || 'Unknown user' }}</strong> {{ description(event) }}</p><time [attr.datetime]="event.created_at">{{ event.created_at | date: 'MMM d, y · h:mm a' }}</time></div></li>
+      }
+    </ol>
+  }
+</section>

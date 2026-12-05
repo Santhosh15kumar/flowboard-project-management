@@ -1,0 +1,25 @@
+:host { display: block; min-width: 0; }
+.activity-panel { padding: 23px; background: white; border: 1px solid #e6eaf1; border-radius: 13px; box-shadow: 0 3px 10px rgb(30 36 70 / 2%); }
+.activity-heading { margin-bottom: 17px; }
+.eyebrow { margin: 0 0 5px; color: #7771d9; font-size: 9px; font-weight: 750; letter-spacing: .12em; }
+.activity-heading h2 { margin: 0; color: #262c40; font-size: 18px; letter-spacing: -.025em; }
+.activity-heading p:last-child { margin: 4px 0 0; color: #7c8598; font-size: 11px; }
+.activity-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.activity-item { position: relative; display: flex; gap: 12px; min-height: 61px; padding: 1px 0 16px; }
+.activity-item:not(:last-child)::before { position: absolute; top: 17px; bottom: 0; left: 5px; width: 1px; background: #e8ebf2; content: ''; }
+.event-marker { z-index: 1; width: 11px; height: 11px; flex: 0 0 auto; margin-top: 4px; background: #eef2ff; border: 2px solid #8580ed; border-radius: 50%; }
+.event-copy { min-width: 0; }
+.event-copy p { margin: 0; color: #5f687a; font-size: 11px; line-height: 1.55; overflow-wrap: anywhere; }
+.event-copy strong { color: #30364a; font-weight: 700; }
+.event-copy time { display: block; margin-top: 3px; color: #929bad; font-size: 10px; }
+.activity-state { display: flex; min-height: 110px; align-items: center; justify-content: center; gap: 9px; color: #788297; font-size: 11px; }
+.error-state, .empty-state { flex-direction: column; text-align: center; }
+.error-state p { margin: 0 0 5px; color: #a33442; }
+.empty-state h3 { margin: 7px 0 0; color: #41495c; font-size: 12px; }
+.empty-state p { margin: 4px 0 0; color: #858ea0; }
+.history-icon { display: grid; width: 30px; height: 30px; place-items: center; color: #6862d2; background: #f0efff; border-radius: 9px; font-size: 17px; }
+.spinner { width: 16px; height: 16px; border: 2px solid #e0e7ff; border-top-color: #4f46e5; border-radius: 50%; animation: spin .8s linear infinite; }
+.secondary-button { min-height: 32px; padding: 0 10px; color: #475569; background: white; border: 1px solid #dfe4ec; border-radius: 7px; font-size: 11px; font-weight: 650; }
+.secondary-button:hover { background: #f8fafc; border-color: #cbd5e1; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
