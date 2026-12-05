@@ -1,0 +1,74 @@
+<main class="project-details-page">
+  <a class="back-link" routerLink="/projects"><span aria-hidden="true">←</span> Back to projects</a>
+
+  @if (projectLoading()) {
+    <section class="state-panel" role="status"><span class="spinner" aria-hidden="true"></span><p>Loading project…</p></section>
+  } @else if (projectNotFound()) {
+    <section class="state-panel" role="status"><span class="state-mark">?</span><h1>Project not found</h1><p>This project may have been removed or you may not have access to it.</p><a class="secondary-button" routerLink="/projects">Return to projects</a></section>
+  } @else if (projectError()) {
+    <section class="state-panel" role="alert"><span class="state-mark error-mark">!</span><h1>Project unavailable</h1><p>{{ projectError() }}</p><button class="secondary-button" type="button" (click)="loadProject()">Try again</button></section>
+  } @else if (project(); as currentProject) {
+    <header class="project-heading">
+      <div class="project-heading-copy">
+        <p class="eyebrow">PROJECT</p>
+        <h1>{{ currentProject.name }}</h1>
+        <p class="project-description">{{ currentProject.description?.trim() || 'No description provided.' }}</p>
+      </div>
+      <div class="project-meta">
+        @if (currentProject.created_at) { <span>Created <time [attr.datetime]="currentProject.created_at">{{ currentProject.created_at | date: 'MMM d, y' }}</time></span> }
+        @if (currentProject.updated_at) { <span>Updated <time [attr.datetime]="currentProject.updated_at">{{ currentProject.updated_at | date: 'MMM d, y' }}</time></span> }
+      </div>
+    </header>
+
+    <section class="tasks-section" aria-labelledby="tasks-heading">
+      <div class="section-heading">
+        <div><p class="eyebrow">PROJECT WORK</p><h2 id="tasks-heading">Tasks</h2><p class="section-subtitle">A focused view of work in this project.</p></div>
+        <button class="primary-button" type="button" (click)="openCreateTask()"><span aria-hidden="true">＋</span> Add task</button>
+      </div>
+
+      <div class="task-toolbar" aria-label="Task filters">
+        <label class="search-field"><span class="sr-only">Search tasks</span><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.7" cy="8.7" r="5.8"/><path d="m13 13 4 4"/></svg><input [formControl]="searchControl" type="search" placeholder="Search tasks" /></label>
+        <label><span class="sr-only">Filter by status</span><select [value]="statusFilter()" (change)="setStatusFilter($event)"><option value="">All statuses</option><option value="todo">To Do</option><option value="in_progress">In Progress</option><option value="done">Done</option></select></label>
+        <label><span class="sr-only">Filter by priority</span><select [value]="priorityFilter()" (change)="setPriorityFilter($event)"><option value="">All priorities</option><option value="low">Low priority</option><option value="medium">Medium priority</option><option value="high">High priority</option></select></label>
+        <label><span class="sr-only">Filter by assignee</span><select [value]="assigneeFilter()" (change)="setAssigneeFilter($event)"><option value="">All assignees</option>@for (assignee of assigneeOptions(); track assignee.id) { <option [value]="assignee.id">{{ assignee.name }}</option> }</select></label>
+        <label><span class="sr-only">Sort tasks by</span><select [value]="sortBy()" (change)="setSortBy($event)"><option value="position">Default order</option><option value="created_at">Created date</option><option value="due_date">Due date</option><option value="priority">Priority</option><option value="title">Title</option></select></label>
+        <label><span class="sr-only">Sort direction</span><select [value]="sortOrder()" (change)="setSortOrder($event)"><option value="ASC">Ascending</option><option value="DESC">Descending</option></select></label>
+        <button class="reset-button" type="button" (click)="resetFilters()">Reset</button>
+      </div>
+
+      @if (tasksLoading()) {
+        <div class="task-list loading-list" role="status" aria-label="Loading tasks">@for (item of [1, 2, 3]; track item) { <div class="task-skeleton"><span></span><i></i><i></i></div> }</div>
+      } @else if (tasksError()) {
+        <div class="state-panel compact-state" role="alert"><span class="state-mark error-mark">!</span><h3>Tasks could not be loaded</h3><p>{{ tasksError() }}</p><button class="secondary-button" type="button" (click)="loadTasks()">Try again</button></div>
+      } @else if (tasks().length === 0) {
+        <div class="state-panel compact-state"><span class="state-mark">✓</span><h3>No tasks found</h3><p>{{ searchControl.value || statusFilter() || priorityFilter() || assigneeFilter() !== '' ? 'Try changing or clearing your filters.' : 'Add a task to start tracking work in this project.' }}</p>@if (!searchControl.value && !statusFilter() && !priorityFilter() && assigneeFilter() === '') { <button class="secondary-button" type="button" (click)="openCreateTask()">Add first task</button> }</div>
+      } @else {
+        <div class="task-list" role="list">
+          @for (task of tasks(); track task.id) {
+            <article class="task-row" role="listitem">
+              <div class="task-main"><span class="status-indicator" [class]="'status-indicator status-' + task.status" aria-hidden="true"></span><div><h3>{{ task.title }}</h3>@if (task.description?.trim()) { <p>{{ task.description }}</p> }</div></div>
+              <span class="status-pill" [class]="'status-pill status-' + task.status">{{ statusLabel(task.status) }}</span>
+              <span class="priority-pill" [class]="'priority-pill priority-' + task.priority">{{ task.priority }}</span>
+              <span class="task-assignee">{{ assigneeLabel(task.assigned_to) }}</span>
+              <span class="task-date">@if (task.due_date) { Due {{ task.due_date | date: 'MMM d, y' }} } @else { No due date }</span>
+              <div class="task-actions"><button class="icon-button" type="button" (click)="openEditTask(task)" [attr.aria-label]="'Edit ' + task.title">Edit</button><button class="icon-button danger-action" type="button" (click)="requestDelete(task)" [attr.aria-label]="'Delete ' + task.title">Delete</button></div>
+            </article>
+          }
+        </div>
+        @if (pagination(); as pageInfo) {
+          <footer class="pagination">
+            <span>{{ pageInfo.totalItems }} {{ pageInfo.totalItems === 1 ? 'task' : 'tasks' }} · Page {{ pageInfo.currentPage }} of {{ pageInfo.totalPages || 1 }}</span>
+            <div class="pagination-controls"><label>Rows <select [value]="pageSize()" (change)="setPageSize($event)"><option value="10">10</option><option value="25">25</option><option value="50">50</option></select></label><button class="secondary-button" type="button" (click)="previousPage()" [disabled]="page() <= 1 || tasksLoading()">Previous</button><button class="secondary-button" type="button" (click)="nextPage()" [disabled]="page() >= pageInfo.totalPages || tasksLoading()">Next</button></div>
+          </footer>
+        }
+      }
+      @if (membersError()) { <p class="assignee-note" role="status">{{ membersError() }} Existing assignee IDs remain available on tasks.</p> }
+    </section>
+  }
+
+  <app-task-dialog [open]="taskDialogOpen()" [mode]="taskDialogMode()" [task]="editingTask()" [loading]="taskDialogLoading()" [loadError]="taskDialogLoadError()" [errorMessage]="taskDialogError()" [saving]="taskSaving()" [assignees]="assigneeOptions()" (dismissed)="closeDialogs()" (retryLoad)="retryEditTask()" (submitted)="submitTask($event)" />
+
+  @if (deleteTarget(); as target) {
+    <div class="dialog-backdrop"><section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-task-title" aria-describedby="delete-task-description"><span class="delete-mark" aria-hidden="true">!</span><h2 id="delete-task-title">Delete this task?</h2><p id="delete-task-description"><strong>{{ target.title }}</strong> will be permanently removed from this project.</p>@if (deleteError()) { <p class="form-error" role="alert">{{ deleteError() }}</p> }<footer><button class="secondary-button" type="button" (click)="cancelDelete()" [disabled]="deleting()">Cancel</button><button class="delete-button" type="button" (click)="confirmDelete()" [disabled]="deleting()">{{ deleting() ? 'Deleting…' : 'Delete task' }}</button></footer></section></div>
+  }
+</main>

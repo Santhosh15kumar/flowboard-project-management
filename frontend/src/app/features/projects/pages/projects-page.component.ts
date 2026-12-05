@@ -2,6 +2,7 @@ import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, HostListener, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, Validators } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
 import { AuthService } from '../../../core/auth/auth.service';
 import { CreateProjectRequest, Project, UpdateProjectRequest } from '../../../shared/models/project.model';
@@ -13,7 +14,7 @@ type ProjectFormMode = 'create' | 'edit';
 @Component({
   selector: 'app-projects-page',
   standalone: true,
-  imports: [DatePipe, ProjectDialogComponent],
+  imports: [DatePipe, ProjectDialogComponent, RouterLink],
   templateUrl: './projects-page.component.html',
   styleUrl: './projects-page.component.scss',
 })

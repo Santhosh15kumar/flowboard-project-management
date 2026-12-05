@@ -1,0 +1,48 @@
+@if (open) {
+  <div class="dialog-backdrop">
+    <section class="task-dialog" role="dialog" aria-modal="true" aria-labelledby="task-dialog-title">
+      <header class="dialog-header">
+        <div><p class="eyebrow">{{ mode === 'create' ? 'NEW TASK' : 'TASK DETAILS' }}</p><h2 id="task-dialog-title">{{ mode === 'create' ? 'Create a task' : 'Edit task' }}</h2></div>
+        <button class="close-button" type="button" aria-label="Close dialog" (click)="dismissed.emit()" [disabled]="saving"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg></button>
+      </header>
+
+      @if (loading) {
+        <div class="dialog-message" role="status"><span class="spinner" aria-hidden="true"></span><p>Loading task details...</p></div>
+      } @else if (loadError) {
+        <div class="dialog-message" role="alert"><p>{{ loadError }}</p><button class="secondary-button" type="button" (click)="retryLoad.emit()">Try again</button></div>
+      } @else {
+        <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+          @if (errorMessage) { <div class="form-error" role="alert">{{ errorMessage }}</div> }
+          <div class="field">
+            <label for="task-title">Task title <span aria-hidden="true">*</span></label>
+            <input id="task-title" formControlName="title" maxlength="200" autocomplete="off" placeholder="What needs to get done?" [attr.aria-invalid]="form.controls.title.invalid && form.controls.title.touched" [attr.aria-describedby]="form.controls.title.invalid && form.controls.title.touched ? 'task-title-error' : null" autofocus />
+            @if (form.controls.title.touched && form.controls.title.hasError('required')) { <span id="task-title-error" class="field-error">Enter a task title.</span> }
+            @else if (form.controls.title.touched && form.controls.title.hasError('pattern')) { <span id="task-title-error" class="field-error">Task title cannot be blank.</span> }
+            @else if (form.controls.title.touched && form.controls.title.hasError('maxlength')) { <span id="task-title-error" class="field-error">Task titles must be 200 characters or fewer.</span> }
+          </div>
+          <div class="field">
+            <label for="task-description">Description <span class="optional">Optional</span></label>
+            <textarea id="task-description" formControlName="description" rows="3" placeholder="Add more detail"></textarea>
+          </div>
+          <div class="field-pair">
+            @if (mode === 'edit') {
+              <div class="field"><label for="task-status">Status</label><select id="task-status" formControlName="status"><option value="todo">To Do</option><option value="in_progress">In Progress</option><option value="done">Done</option></select></div>
+            }
+            <div class="field"><label for="task-priority">Priority</label><select id="task-priority" formControlName="priority"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></div>
+          </div>
+          <div class="field-pair">
+            <div class="field"><label for="task-assignee">Assignee <span class="optional">Optional</span></label><select id="task-assignee" formControlName="assignedTo"><option value="">Unassigned</option>@if (currentAssigneeUnavailable) { <option [value]="task?.assigned_to">User ID {{ task?.assigned_to }}</option> }@for (assignee of assignees; track assignee.id) { <option [value]="assignee.id">{{ assignee.name }} - {{ assignee.email }}</option> }</select></div>
+            <div class="field"><label for="task-due-date">Due date <span class="optional">Optional</span></label><input id="task-due-date" type="date" formControlName="dueDate" /></div>
+          </div>
+          <footer class="dialog-actions">
+            <button class="secondary-button" type="button" (click)="dismissed.emit()" [disabled]="saving">Cancel</button>
+            <button class="primary-button" type="submit" [disabled]="saving">
+              @if (saving) { <span class="spinner spinner-light" aria-hidden="true"></span><span>{{ mode === 'create' ? 'Creating...' : 'Saving...' }}</span> }
+              @else { <span>{{ mode === 'create' ? 'Create task' : 'Save changes' }}</span> }
+            </button>
+          </footer>
+        </form>
+      }
+    </section>
+  </div>
+}
