@@ -1,0 +1,92 @@
+<div class="dashboard-page">
+  <header class="welcome-header">
+    <div>
+      <p class="eyebrow">YOUR WORKSPACE</p>
+      <h2>Good to see you, {{ greetingName() }}.</h2>
+      <p class="welcome-copy">Here’s a clear view of your projects and the work moving through them.</p>
+    </div>
+  </header>
+
+  <section class="stats-section" aria-labelledby="stats-heading">
+    <div class="section-heading"><div><h3 id="stats-heading">Overview</h3><p>Across your projects</p></div></div>
+    @if (statsLoading()) {
+      <div class="stats-grid" role="status" aria-label="Loading dashboard statistics">
+        @for (item of [1, 2, 3, 4, 5, 6]; track item) { <div class="stat-skeleton" aria-hidden="true"><span></span><span></span><span></span></div> }
+      </div>
+    } @else if (statsError()) {
+      <div class="inline-error" role="alert"><span>{{ statsError() }}</span><button type="button" (click)="loadStats()">Try again</button></div>
+    } @else if (statCards(); as cards) {
+      <div class="stats-grid">
+        @for (card of cards; track card.label) {
+          <article class="stat-card" [class]="'stat-card tone-' + card.tone">
+            <div class="stat-card-top">
+              <span class="stat-icon" aria-hidden="true">
+                @switch (card.icon) {
+                  @case ('projects') { <svg viewBox="0 0 24 24"><path d="M3.5 7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M3.8 9h16.4"/></svg> }
+                  @case ('tasks') { <svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1.3 1.3L7 5M3.5 12l1.3 1.3L7 11M3.5 18l1.3 1.3L7 17"/></svg> }
+                  @case ('todo') { <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5l3 1.8"/></svg> }
+                  @case ('progress') { <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 5v5h-5"/></svg> }
+                  @case ('completed') { <svg viewBox="0 0 24 24"><path d="m5 12.5 4.2 4.2L19 7"/><circle cx="12" cy="12" r="9"/></svg> }
+                  @case ('overdue') { <svg viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="15" rx="2"/><path d="M8 3.5v5M16 3.5v5M4 10h16M12 13v3"/></svg> }
+                }
+              </span>
+              <span class="stat-label">{{ card.label }}</span>
+            </div>
+            <strong class="stat-value">{{ card.value | number }}</strong>
+          </article>
+        }
+      </div>
+    }
+  </section>
+
+  <div class="dashboard-grid">
+    <section class="surface-panel projects-panel" aria-labelledby="projects-heading">
+      <div class="section-heading panel-heading">
+        <div><h3 id="projects-heading">Recent projects</h3><p>Your latest workspaces</p></div>
+        @if (!projectsLoading() && !projectsError() && projects().length) { <span class="item-count">{{ projects().length }}</span> }
+      </div>
+
+      @if (projectsLoading()) {
+        <div class="project-skeletons" role="status" aria-label="Loading projects">
+          @for (item of [1, 2, 3]; track item) { <div class="project-skeleton" aria-hidden="true"><span></span><div><span></span><span></span></div></div> }
+        </div>
+      } @else if (projectsError()) {
+        <div class="panel-message error-message" role="alert"><span class="message-icon" aria-hidden="true">!</span><p>{{ projectsError() }}</p><button type="button" (click)="loadProjects()">Try again</button></div>
+      } @else if (projects().length === 0) {
+        <div class="panel-message empty-message"><span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3.5 7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg></span><h4>No projects yet</h4><p>Projects you create will show up here.</p></div>
+      } @else {
+        <div class="project-list">
+          @for (project of recentProjects(); track project.id) {
+            <article class="project-row">
+              <span class="project-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3.5 7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg></span>
+              <div class="project-details"><h4>{{ project.name }}</h4><p>{{ project.description || 'No description provided.' }}</p></div>
+              @if (project.created_at) { <time class="project-date" [attr.datetime]="project.created_at">{{ project.created_at | date: 'MMM d, y' }}</time> }
+            </article>
+          }
+        </div>
+        @if (projects().length > 4) { <p class="list-note">Showing the 4 most recent of {{ projects().length }} projects</p> }
+      }
+    </section>
+
+    <section class="surface-panel task-panel" aria-labelledby="task-heading">
+      <div class="section-heading panel-heading"><div><h3 id="task-heading">Task overview</h3><p>Current status breakdown</p></div></div>
+      @if (statsLoading()) {
+        <div class="task-skeleton" role="status" aria-label="Loading task overview"><span></span><span></span><span></span></div>
+      } @else if (statsError()) {
+        <div class="panel-message error-message" role="alert"><span class="message-icon" aria-hidden="true">!</span><p>{{ statsError() }}</p><button type="button" (click)="loadStats()">Try again</button></div>
+      } @else if (stats(); as currentStats) {
+        <div class="task-summary"><strong>{{ currentStats.totalTasks | number }}</strong><span>total tasks</span></div>
+        <div class="status-bar" role="img" [attr.aria-label]="currentStats.todoTasks + ' to do, ' + currentStats.inProgressTasks + ' in progress, ' + currentStats.completedTasks + ' completed'">
+          <span class="bar-todo" [style.flex-grow]="currentStats.todoTasks"></span>
+          <span class="bar-progress" [style.flex-grow]="currentStats.inProgressTasks"></span>
+          <span class="bar-complete" [style.flex-grow]="currentStats.completedTasks"></span>
+        </div>
+        <ul class="status-legend">
+          <li><span class="legend-label"><i class="legend-dot dot-todo"></i>To Do</span><strong>{{ currentStats.todoTasks | number }}</strong></li>
+          <li><span class="legend-label"><i class="legend-dot dot-progress"></i>In Progress</span><strong>{{ currentStats.inProgressTasks | number }}</strong></li>
+          <li><span class="legend-label"><i class="legend-dot dot-complete"></i>Completed</span><strong>{{ currentStats.completedTasks | number }}</strong></li>
+        </ul>
+      }
+    </section>
+  </div>
+</div>

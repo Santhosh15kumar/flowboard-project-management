@@ -1,0 +1,79 @@
+<div class="projects-page">
+  <header class="page-heading">
+    <div>
+      <p class="eyebrow">YOUR WORKSPACE</p>
+      <h2>Projects</h2>
+      <p class="page-description">Keep your work organized and easy to find.</p>
+    </div>
+    <button class="primary-button" type="button" (click)="openCreateDialog()">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>
+      <span>Create project</span>
+    </button>
+  </header>
+
+  <section class="projects-section" aria-labelledby="project-list-heading">
+    <div class="section-heading">
+      <div><h3 id="project-list-heading">All projects</h3><p>Your projects</p></div>
+      @if (!loading() && !loadError()) { <span class="count-pill">{{ projectCount() }}</span> }
+    </div>
+
+    @if (loading()) {
+      <div class="projects-grid" role="status" aria-label="Loading projects">
+        @for (item of [1, 2, 3, 4]; track item) {
+          <div class="project-skeleton" aria-hidden="true"><span class="skeleton-icon"></span><span class="skeleton-line line-wide"></span><span class="skeleton-line line-short"></span><span class="skeleton-footer"></span></div>
+        }
+      </div>
+    } @else if (loadError()) {
+      <div class="state-card error-state" role="alert">
+        <span class="state-icon error-icon" aria-hidden="true">!</span>
+        <h3>Projects could not be loaded</h3>
+        <p>{{ loadError() }}</p>
+        <button class="secondary-button" type="button" (click)="loadProjects()">Try again</button>
+      </div>
+    } @else if (projects().length === 0) {
+      <div class="state-card empty-state">
+        <span class="state-icon empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3.5 7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg></span>
+        <h3>Start with a project</h3>
+        <p>Create a project to give related work a clear home.</p>
+        <button class="secondary-button" type="button" (click)="openCreateDialog()">Create your first project</button>
+      </div>
+    } @else {
+      <div class="projects-grid">
+        @for (project of projects(); track project.id) {
+          <article class="project-card">
+            <div class="card-topline">
+              <span class="project-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3.5 7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M3.8 9h16.4"/></svg></span>
+              <div class="card-actions">
+                <button class="icon-button" type="button" (click)="openEditDialog(project)" [attr.aria-label]="'Edit ' + project.name" title="Edit project"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12.8 4.2 3 3M4 16l3.2-.7 8.5-8.5a1.8 1.8 0 0 0-2.5-2.5l-8.5 8.5L4 16Z"/></svg></button>
+                <button class="icon-button danger-action" type="button" (click)="requestDelete(project)" [attr.aria-label]="'Delete ' + project.name" title="Delete project"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 6h11M8 6V4.5h4V6m2 0-.6 9.5H6.6L6 6m2.5 2.5v4.5m3-4.5v4.5"/></svg></button>
+              </div>
+            </div>
+            <h4 class="project-name">{{ project.name }}</h4>
+            <p class="project-description">{{ project.description?.trim() || 'No description provided.' }}</p>
+            <div class="card-footer">
+              @if (project.created_at) { <time [attr.datetime]="project.created_at">Created {{ project.created_at | date: 'MMM d, y' }}</time> }
+            </div>
+          </article>
+        }
+      </div>
+    }
+  </section>
+
+  <app-project-dialog
+    [formOpen]="formOpen()"
+    [formMode]="formMode()"
+    [formLoading]="formLoading()"
+    [formLoadError]="formLoadError()"
+    [formError]="formError()"
+    [saving]="saving()"
+    [form]="form"
+    [deleteTarget]="deleteTarget()"
+    [deleteError]="deleteError()"
+    [deleting]="deleting()"
+    (closeForm)="formOpen.set(false)"
+    (retryProjectLoad)="retryProjectLoad()"
+    (submitProject)="submitProject()"
+    (cancelDelete)="cancelDelete()"
+    (confirmDelete)="confirmDelete()"
+  />
+</div>

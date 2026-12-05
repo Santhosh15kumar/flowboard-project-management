@@ -1,0 +1,43 @@
+<app-auth-layout>
+  <div class="auth-heading">
+    <p class="kicker">GET STARTED</p>
+    <h2>Create your account</h2>
+    <p class="subtitle">Bring your projects and people into focus.</p>
+  </div>
+
+  @if (errorMessage()) {
+    <div class="form-alert" role="alert"><span aria-hidden="true">!</span>{{ errorMessage() }}</div>
+  }
+
+  <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+    <div class="field">
+      <label for="name">Your name</label>
+      <input id="name" type="text" formControlName="name" autocomplete="name" placeholder="Alex Morgan" [attr.aria-invalid]="form.controls.name.invalid && form.controls.name.touched" [attr.aria-describedby]="form.controls.name.invalid && form.controls.name.touched ? 'name-error' : null" />
+      @if (form.controls.name.touched && form.controls.name.hasError('required')) { <span class="field-error" id="name-error">Enter your name.</span> }
+      @else if (form.controls.name.touched && form.controls.name.hasError('maxlength')) { <span class="field-error" id="name-error">Name must be 100 characters or fewer.</span> }
+    </div>
+    <div class="field">
+      <label for="email">Work email</label>
+      <input id="email" type="email" formControlName="email" autocomplete="email" placeholder="you@company.com" [attr.aria-invalid]="form.controls.email.invalid && form.controls.email.touched" [attr.aria-describedby]="form.controls.email.invalid && form.controls.email.touched ? 'email-error' : null" />
+      @if (form.controls.email.touched && form.controls.email.hasError('required')) { <span class="field-error" id="email-error">Enter your email address.</span> }
+      @else if (form.controls.email.touched && form.controls.email.hasError('email')) { <span class="field-error" id="email-error">Enter a valid email address.</span> }
+      @else if (form.controls.email.touched && form.controls.email.hasError('maxlength')) { <span class="field-error" id="email-error">Email must be 150 characters or fewer.</span> }
+    </div>
+    <div class="field">
+      <label for="password">Password</label>
+      <div class="password-wrap">
+        <input id="password" [type]="showPassword() ? 'text' : 'password'" formControlName="password" autocomplete="new-password" placeholder="At least 8 characters" [attr.aria-invalid]="form.controls.password.invalid && form.controls.password.touched" [attr.aria-describedby]="form.controls.password.invalid && form.controls.password.touched ? 'password-error' : null" />
+        <button class="visibility-toggle" type="button" (click)="togglePasswordVisibility()" [attr.aria-label]="showPassword() ? 'Hide password' : 'Show password'" [attr.aria-pressed]="showPassword()">
+          @if (showPassword()) { <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 10.6a2 2 0 002.8 2.8M9.9 5.2A10.8 10.8 0 0112 5c5.2 0 9 5.2 9 7s-1 2.7-2.8 4.2M6.2 6.2C4.2 7.5 3 9.4 3 12c0 1.8 3.8 7 9 7 1 0 2-.2 2.9-.6" /></svg> }
+          @else { <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3-7 9-7 9 7 9 7-3 7-9 7-9-7-9-7z" /><circle cx="12" cy="12" r="2.5" /></svg> }
+        </button>
+      </div>
+      @if (form.controls.password.touched && form.controls.password.hasError('required')) { <span class="field-error" id="password-error">Choose a password.</span> }
+      @else if (form.controls.password.touched && form.controls.password.hasError('minlength')) { <span class="field-error" id="password-error">Password must contain at least 8 characters.</span> }
+    </div>
+    <button class="submit-button" type="submit" [disabled]="submitting()">
+      @if (submitting()) { <span class="spinner" aria-hidden="true"></span><span>Creating account…</span> } @else { <span>Create account</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12m-5-5 5 5-5 5" /></svg> }
+    </button>
+  </form>
+  <p class="switch-copy">Already have an account? <a routerLink="/login">Sign in</a></p>
+</app-auth-layout>

@@ -1,0 +1,56 @@
+@if (formOpen) {
+  <div class="dialog-backdrop">
+    <section class="project-dialog" role="dialog" aria-modal="true" aria-labelledby="project-dialog-title">
+      <header class="dialog-header">
+        <div><p class="eyebrow">{{ formMode === 'create' ? 'NEW PROJECT' : 'PROJECT SETTINGS' }}</p><h2 id="project-dialog-title">{{ formMode === 'create' ? 'Create a project' : 'Edit project' }}</h2></div>
+        <button class="dialog-close" type="button" aria-label="Close dialog" (click)="closeForm.emit()" [disabled]="saving"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg></button>
+      </header>
+
+      @if (formLoading) {
+        <div class="dialog-loading" role="status"><span class="spinner" aria-hidden="true"></span><p>Loading project details…</p></div>
+      } @else if (formLoadError) {
+        <div class="dialog-state" role="alert"><p>{{ formLoadError }}</p><button class="secondary-button" type="button" (click)="retryProjectLoad.emit()">Try again</button></div>
+      } @else {
+        <form [formGroup]="form" (ngSubmit)="submitProject.emit()" novalidate>
+          @if (formError) { <div class="form-error" role="alert"><span aria-hidden="true">!</span>{{ formError }}</div> }
+          <div class="field">
+            <label for="project-name">Project name <span aria-hidden="true">*</span></label>
+            <input id="project-name" type="text" formControlName="name" maxlength="150" autocomplete="off" placeholder="e.g. Website redesign" [attr.aria-invalid]="form.controls.name.invalid && form.controls.name.touched" [attr.aria-describedby]="form.controls.name.invalid && form.controls.name.touched ? 'project-name-error' : null" autofocus />
+            @if (form.controls.name.touched && form.controls.name.hasError('required')) { <span class="field-error" id="project-name-error">Enter a project name.</span> }
+            @else if (form.controls.name.touched && form.controls.name.hasError('pattern')) { <span class="field-error" id="project-name-error">Project name cannot be blank.</span> }
+            @else if (form.controls.name.touched && form.controls.name.hasError('maxlength')) { <span class="field-error" id="project-name-error">Project names must be 150 characters or fewer.</span> }
+          </div>
+          <div class="field">
+            <label for="project-description">Description <span class="optional-label">Optional</span></label>
+            <textarea id="project-description" formControlName="description" rows="4" placeholder="What is this project about?"></textarea>
+            <span class="field-hint">A short description helps clarify the purpose of this project.</span>
+          </div>
+          <footer class="dialog-actions">
+            <button class="secondary-button" type="button" (click)="closeForm.emit()" [disabled]="saving">Cancel</button>
+            <button class="primary-button" type="submit" [disabled]="saving">
+              @if (saving) { <span class="spinner spinner-light" aria-hidden="true"></span><span>{{ formMode === 'create' ? 'Creating…' : 'Saving…' }}</span> }
+              @else { <span>{{ formMode === 'create' ? 'Create project' : 'Save changes' }}</span> }
+            </button>
+          </footer>
+        </form>
+      }
+    </section>
+  </div>
+}
+
+@if (deleteTarget; as projectToDelete) {
+  <div class="dialog-backdrop delete-backdrop">
+    <section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-title" aria-describedby="delete-description">
+      <span class="confirm-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 8v5m0 3h.01M10.3 3.9 2.8 17a2 2 0 0 0 1.7 3h15a2 2 0 0 0 1.7-3l-7.5-13.1a2 2 0 0 0-3.4 0Z"/></svg></span>
+      <h2 id="delete-title">Delete “{{ projectToDelete.name }}”?</h2>
+      <p id="delete-description">This permanently deletes the project and its associated tasks, members, and activity.</p>
+      @if (deleteError) { <div class="form-error" role="alert"><span aria-hidden="true">!</span>{{ deleteError }}</div> }
+      <div class="dialog-actions">
+        <button class="secondary-button" type="button" (click)="cancelDelete.emit()" [disabled]="deleting" autofocus>Cancel</button>
+        <button class="delete-button" type="button" (click)="confirmDelete.emit()" [disabled]="deleting">
+          @if (deleting) { <span class="spinner spinner-light" aria-hidden="true"></span><span>Deleting…</span> } @else { <span>Delete project</span> }
+        </button>
+      </div>
+    </section>
+  </div>
+}
