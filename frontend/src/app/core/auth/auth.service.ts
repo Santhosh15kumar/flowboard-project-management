@@ -1,7 +1,7 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { catchError, finalize, map, Observable, of, tap, throwError } from 'rxjs';
+import { catchError, finalize, firstValueFrom, map, Observable, of, tap, throwError, timeout } from 'rxjs';
 import { API_BASE_URL } from '../api.config';
 import {
   ApiEnvelope,
@@ -14,6 +14,9 @@ import {
 } from './auth.models';
 
 const TOKEN_KEY = 'flowboard_access_token';
+const SESSION_VALIDATION_TIMEOUT_MS = 10_000;
+const SESSION_RECOVERY_MESSAGE =
+  'We could not verify your session right now. FlowBoard may be temporarily unavailable. Retry or sign out.';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -22,9 +25,15 @@ export class AuthService {
   private readonly apiBaseUrl = inject(API_BASE_URL);
   private readonly userState = signal<AuthUser | null>(null);
   private readonly statusState = signal<AuthStatus>('checking');
+  private readonly recoveryErrorState = signal<string | null>(null);
+  private readonly restoringState = signal(false);
+  private restorationPromise: Promise<void> | null = null;
+  private sessionRevision = 0;
 
   readonly user = this.userState.asReadonly();
   readonly status = this.statusState.asReadonly();
+  readonly recoveryError = this.recoveryErrorState.asReadonly();
+  readonly restoringSession = this.restoringState.asReadonly();
   readonly isAuthenticated = computed(() => this.statusState() === 'authenticated');
 
   login(credentials: AuthCredentials): Observable<AuthUser> {
@@ -40,6 +49,16 @@ export class AuthService {
   }
 
   getCurrentUser(): Observable<AuthUser> {
+    return this.fetchCurrentUser().pipe(
+      tap((user) => {
+        this.userState.set(user);
+        this.statusState.set('authenticated');
+        this.recoveryErrorState.set(null);
+      }),
+    );
+  }
+
+  private fetchCurrentUser(): Observable<AuthUser> {
     return this.http
       .get<ApiEnvelope<AuthSessionResponse>>(`${this.apiBaseUrl}/auth/me`)
       .pipe(
@@ -48,28 +67,53 @@ export class AuthService {
           if (!response.success || !user) throw new Error('The server returned an invalid session response.');
           return user;
         }),
-        tap((user) => {
-          this.userState.set(user);
-          this.statusState.set('authenticated');
-        }),
       );
   }
 
   restoreSession(): Promise<void> {
+    if (this.restorationPromise) return this.restorationPromise;
+
     const token = this.readToken();
     if (!token) {
+      this.userState.set(null);
       this.statusState.set('anonymous');
+      this.recoveryErrorState.set(null);
       return Promise.resolve();
     }
 
-    return new Promise((resolve) => {
-      this.getCurrentUser()
-        .pipe(catchError(() => {
-          this.clearSession();
-          return of(null);
-        }), finalize(resolve))
-        .subscribe();
+    const requestRevision = this.sessionRevision;
+    this.restoringState.set(true);
+
+    const restoration = firstValueFrom(
+      this.fetchCurrentUser().pipe(
+        timeout({ first: SESSION_VALIDATION_TIMEOUT_MS }),
+        tap((user) => {
+          if (requestRevision !== this.sessionRevision) return;
+          this.userState.set(user);
+          this.statusState.set('authenticated');
+          this.recoveryErrorState.set(null);
+        }),
+        map(() => undefined),
+        catchError((error: unknown) => {
+          if (requestRevision !== this.sessionRevision) return of(undefined);
+
+          if (error instanceof HttpErrorResponse && error.status === 401) {
+            this.clearInvalidSession(token);
+          } else {
+            this.userState.set(null);
+            this.statusState.set('recovery');
+            this.recoveryErrorState.set(SESSION_RECOVERY_MESSAGE);
+          }
+          return of(undefined);
+        }),
+        finalize(() => this.restoringState.set(false)),
+      ),
+    ).finally(() => {
+      this.restorationPromise = null;
     });
+
+    this.restorationPromise = restoration;
+    return restoration;
   }
 
   logout(): void {
@@ -77,7 +121,8 @@ export class AuthService {
     void this.router.navigateByUrl('/login');
   }
 
-  clearInvalidSession(): void {
+  clearInvalidSession(tokenUsedByRequest: string): void {
+    if (this.readToken() !== tokenUsedByRequest) return;
     this.clearSession();
   }
 
@@ -88,8 +133,10 @@ export class AuthService {
     }
 
     sessionStorage.setItem(TOKEN_KEY, authData.token);
+    this.sessionRevision += 1;
     this.userState.set(authData.user);
     this.statusState.set('authenticated');
+    this.recoveryErrorState.set(null);
     return authData.user;
   }
 
@@ -98,9 +145,11 @@ export class AuthService {
   }
 
   private clearSession(): void {
+    this.sessionRevision += 1;
     sessionStorage.removeItem(TOKEN_KEY);
     this.userState.set(null);
     this.statusState.set('anonymous');
+    this.recoveryErrorState.set(null);
   }
 
   private handleAuthError(error: unknown): Observable<never> {

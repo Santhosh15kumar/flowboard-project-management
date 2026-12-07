@@ -4,6 +4,10 @@ import { guestGuard } from './core/auth/guest.guard';
 
 export const routes: Routes = [
   {
+    path: 'session-recovery',
+    loadComponent: () => import('./features/auth/pages/session-recovery-page/session-recovery-page.component').then((m) => m.SessionRecoveryPageComponent),
+  },
+  {
     path: 'login',
     canActivate: [guestGuard],
     loadComponent: () => import('./features/auth/pages/login-page/login-page.component').then((m) => m.LoginPageComponent),

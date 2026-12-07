@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>FlowBoard</title>
+  <rect x="3" y="3" width="58" height="58" rx="16" fill="#312e81" />
+  <path d="M17 14h30v8H26v7h17v8H26v13h-9z" fill="#fff" />
+  <path d="M42 33h7" fill="none" stroke="#a5b4fc" stroke-linecap="round" stroke-width="3" />
+  <circle cx="51" cy="33" r="3" fill="#a5b4fc" />
+</svg>

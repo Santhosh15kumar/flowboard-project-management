@@ -1,0 +1,32 @@
+<main class="recovery-page">
+  <section class="recovery-card" aria-labelledby="recovery-title">
+    <a class="wordmark" routerLink="/login" aria-label="FlowBoard">
+      <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+      <span>flowboard</span>
+    </a>
+
+    <div class="status-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M12 8v4m0 4h.01M10.3 3.8 2.9 17a2 2 0 0 0 1.8 3h14.6a2 2 0 0 0 1.8-3L13.7 3.8a2 2 0 0 0-3.4 0Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+    </div>
+    <p class="eyebrow">SESSION CHECK</p>
+    <h1 id="recovery-title">We couldn't verify your session</h1>
+    <p class="description">FlowBoard may be temporarily unavailable, or your network connection may have changed. Your session remains stored while we try again.</p>
+
+    @if (errorMessage()) {
+      <p class="error-message" role="alert">{{ errorMessage() }}</p>
+    }
+
+    <div class="actions">
+      <button class="primary-button" type="button" (click)="retry()" [disabled]="retrying()" [attr.aria-busy]="retrying()">
+        @if (retrying()) {
+          <span class="spinner" aria-hidden="true"></span><span>Checking session…</span>
+        } @else {
+          <span>Retry</span>
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M16.5 9a6.5 6.5 0 0 0-11.1-4.6L3.5 6.3m0 0V2.8m0 3.5H7m-3.5 4.7a6.5 6.5 0 0 0 11.1 4.6l1.9-1.9m0 0v3.5m0-3.5H13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        }
+      </button>
+      <button class="secondary-button" type="button" (click)="signOut()">Sign out</button>
+    </div>
+    <p class="privacy-note">Your account stays protected while we reconnect.</p>
+  </section>
+</main>

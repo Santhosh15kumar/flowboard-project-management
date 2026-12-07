@@ -28,4 +28,4 @@ export interface AuthSessionResponse {
   user: AuthUser;
 }
 
-export type AuthStatus = 'checking' | 'authenticated' | 'anonymous';
+export type AuthStatus = 'checking' | 'authenticated' | 'anonymous' | 'recovery';

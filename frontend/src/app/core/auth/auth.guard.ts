@@ -5,7 +5,9 @@ import { AuthService } from './auth.service';
 export const authGuard: CanActivateFn = (_route, state) => {
   const auth = inject(AuthService);
   const router = inject(Router);
-  return auth.isAuthenticated()
-    ? true
-    : router.createUrlTree(['/login'], { queryParams: { returnUrl: state.url } });
+  if (auth.status() === 'authenticated') return true;
+  if (auth.status() === 'recovery' || auth.status() === 'checking') {
+    return router.createUrlTree(['/session-recovery'], { queryParams: { returnUrl: state.url } });
+  }
+  return router.createUrlTree(['/login'], { queryParams: { returnUrl: state.url } });
 };

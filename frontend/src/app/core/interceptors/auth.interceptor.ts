@@ -17,8 +17,8 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
 
   return next(authorizedRequest).pipe(
     catchError((error: unknown) => {
-      if (error instanceof HttpErrorResponse && error.status === 401 && isApiRequest && request.url.endsWith('/auth/me')) {
-        authService.clearInvalidSession();
+      if (error instanceof HttpErrorResponse && error.status === 401 && isApiRequest && request.url.endsWith('/auth/me') && token) {
+        authService.clearInvalidSession(token);
       }
       return throwError(() => error);
     }),
