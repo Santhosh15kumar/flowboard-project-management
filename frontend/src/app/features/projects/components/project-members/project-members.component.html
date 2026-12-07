@@ -38,9 +38,9 @@
       <div class="add-member-copy"><h3>Add a member</h3><p>Enter an existing FlowBoard user ID. User search and email invitations are not available.</p></div>
       <div class="add-controls">
         <label for="member-user-id">User ID</label>
-        <input id="member-user-id" type="text" inputmode="numeric" autocomplete="off" formControlName="userId" placeholder="For example, 42" [attr.aria-invalid]="addMemberForm.controls.userId.invalid && addMemberForm.controls.userId.touched" aria-describedby="member-user-id-help" />
-        @if (addMemberForm.controls.userId.touched && addMemberForm.controls.userId.hasError('required')) { <span class="field-error">Enter a user ID.</span> }
-        @else if (addMemberForm.controls.userId.touched && addMemberForm.controls.userId.hasError('pattern')) { <span class="field-error">Enter a positive whole-number user ID.</span> }
+        <input id="member-user-id" type="text" inputmode="numeric" autocomplete="off" formControlName="userId" placeholder="For example, 42" [attr.aria-invalid]="addMemberForm.controls.userId.invalid && addMemberForm.controls.userId.touched ? 'true' : null" [attr.aria-describedby]="addMemberForm.controls.userId.invalid && addMemberForm.controls.userId.touched ? 'member-user-id-help member-user-id-error' : 'member-user-id-help'" />
+        @if (addMemberForm.controls.userId.touched && addMemberForm.controls.userId.hasError('required')) { <span id="member-user-id-error" class="field-error">Enter a user ID.</span> }
+        @else if (addMemberForm.controls.userId.touched && addMemberForm.controls.userId.hasError('pattern')) { <span id="member-user-id-error" class="field-error">Enter a positive whole-number user ID.</span> }
         <span id="member-user-id-help" class="sr-only">The user ID must belong to an existing FlowBoard user who is not already a member.</span>
         <button class="primary-button" type="submit" [disabled]="adding || removingUserId !== null">{{ adding ? 'Adding...' : 'Add member' }}</button>
       </div>
@@ -48,6 +48,6 @@
   }
 
   @if (pendingRemoval(); as member) {
-    <div class="dialog-backdrop"><section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="remove-member-title" aria-describedby="remove-member-description"><span class="remove-mark" aria-hidden="true">!</span><h3 id="remove-member-title">Remove this member?</h3><p id="remove-member-description"><strong>{{ member.name }}</strong> will lose access to this project. Their assigned tasks will become unassigned.</p><footer><button class="secondary-button" type="button" (click)="cancelRemove()">Cancel</button><button class="danger-button" type="button" (click)="confirmRemove()">Remove member</button></footer></section></div>
+    <div class="dialog-backdrop"><section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="remove-member-title" aria-describedby="remove-member-description" appModalAccessibility (modalEscape)="cancelRemove()"><span class="remove-mark" aria-hidden="true">!</span><h3 id="remove-member-title">Remove this member?</h3><p id="remove-member-description"><strong>{{ member.name }}</strong> will lose access to this project. Their assigned tasks will become unassigned.</p><footer><button class="secondary-button" type="button" (click)="cancelRemove()" data-modal-initial-focus>Cancel</button><button class="danger-button" type="button" (click)="confirmRemove()">Remove member</button></footer></section></div>
   }
 </section>

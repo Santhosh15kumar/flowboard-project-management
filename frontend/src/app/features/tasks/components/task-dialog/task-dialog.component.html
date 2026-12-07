@@ -1,6 +1,6 @@
 @if (open) {
   <div class="dialog-backdrop">
-    <section class="task-dialog" role="dialog" aria-modal="true" aria-labelledby="task-dialog-title">
+    <section class="task-dialog" role="dialog" aria-modal="true" aria-labelledby="task-dialog-title" appModalAccessibility (modalEscape)="dismissed.emit()">
       <header class="dialog-header">
         <div><p class="eyebrow">{{ mode === 'create' ? 'NEW TASK' : 'TASK DETAILS' }}</p><h2 id="task-dialog-title">{{ mode === 'create' ? 'Create a task' : 'Edit task' }}</h2></div>
         <button class="close-button" type="button" aria-label="Close dialog" (click)="dismissed.emit()" [disabled]="saving"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg></button>

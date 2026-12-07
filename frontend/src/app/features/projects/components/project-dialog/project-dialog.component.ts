@@ -1,6 +1,7 @@
 import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { Project } from '../../../../shared/models/project.model';
+import { ModalAccessibilityDirective } from '../../../../shared/directives/modal-accessibility.directive';
 
 type ProjectFormMode = 'create' | 'edit';
 type ProjectForm = FormGroup<{ name: FormControl<string>; description: FormControl<string> }>;
@@ -8,7 +9,7 @@ type ProjectForm = FormGroup<{ name: FormControl<string>; description: FormContr
 @Component({
   selector: 'app-project-dialog',
   standalone: true,
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, ModalAccessibilityDirective],
   templateUrl: './project-dialog.component.html',
   styleUrl: './project-dialog.component.scss',
 })
@@ -29,4 +30,12 @@ export class ProjectDialogComponent {
   @Output() readonly submitProject = new EventEmitter<void>();
   @Output() readonly cancelDelete = new EventEmitter<void>();
   @Output() readonly confirmDelete = new EventEmitter<void>();
+
+  dismissFormOnEscape(): void {
+    if (!this.saving) this.closeForm.emit();
+  }
+
+  cancelDeleteOnEscape(): void {
+    if (!this.deleting) this.cancelDelete.emit();
+  }
 }

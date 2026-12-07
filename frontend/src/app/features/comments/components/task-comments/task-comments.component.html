@@ -20,11 +20,11 @@
           <div class="avatar" aria-hidden="true">{{ comment.author_name.trim().charAt(0).toUpperCase() || '?' }}</div>
           <article class="comment-body">
             <header class="comment-meta"><div><strong>{{ comment.author_name }}</strong><time [attr.datetime]="comment.created_at">{{ comment.created_at | date: 'MMM d, y · h:mm a' }}</time></div>
-              @if (isOwnComment(comment) && editingId() !== comment.id) { <div class="comment-actions"><button type="button" (click)="beginEdit(comment)" [disabled]="savingEdit() || deleting()" [attr.aria-label]="'Edit your comment from ' + comment.author_name">Edit</button><button type="button" (click)="requestDelete(comment)" [disabled]="savingEdit() || deleting()" aria-label="Delete your comment">Delete</button></div> }
+              @if (isOwnComment(comment) && editingId() !== comment.id) { <div class="comment-actions"><button type="button" (click)="beginEdit(comment)" [disabled]="savingEdit() || deleting()" [attr.aria-label]="'Edit your comment from ' + comment.author_name" [attr.data-edit-comment-action]="comment.id">Edit</button><button type="button" (click)="requestDelete(comment)" [disabled]="savingEdit() || deleting()" aria-label="Delete your comment">Delete</button></div> }
             </header>
             @if (comment.updated_at) { <time class="updated-time" [attr.datetime]="comment.updated_at">Updated {{ comment.updated_at | date: 'MMM d, y · h:mm a' }}</time> }
             @if (editingId() === comment.id) {
-              <form class="edit-form" [formGroup]="editForm" (ngSubmit)="saveEdit(comment)" novalidate><label class="sr-only" [for]="'edit-comment-' + comment.id">Edit comment</label><textarea [id]="'edit-comment-' + comment.id" formControlName="content" maxlength="5000" rows="4"></textarea><div class="form-footer"><span>{{ editForm.controls.content.value.length }} / 5000</span><div><button class="secondary-button" type="button" (click)="cancelEdit()" [disabled]="savingEdit()">Cancel</button><button class="primary-button" type="submit" [disabled]="savingEdit() || editForm.invalid || !editForm.controls.content.value.trim()">{{ savingEdit() ? 'Saving...' : 'Save' }}</button></div></div></form>
+              <form class="edit-form" [formGroup]="editForm" (ngSubmit)="saveEdit(comment)" novalidate><label class="sr-only" [for]="'edit-comment-' + comment.id">Edit comment</label><textarea #editCommentInput [id]="'edit-comment-' + comment.id" formControlName="content" maxlength="5000" rows="4"></textarea><div class="form-footer"><span>{{ editForm.controls.content.value.length }} / 5000</span><div><button class="secondary-button" type="button" (click)="cancelEdit()" [disabled]="savingEdit()">Cancel</button><button class="primary-button" type="submit" [disabled]="savingEdit() || editForm.invalid || !editForm.controls.content.value.trim()">{{ savingEdit() ? 'Saving...' : 'Save' }}</button></div></div></form>
             } @else { <p class="comment-content">{{ comment.content }}</p> }
           </article>
         </li>
@@ -39,6 +39,6 @@
   </form>
 
   @if (deleteTarget(); as target) {
-    <div class="dialog-backdrop"><section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-comment-title"><h4 id="delete-comment-title">Delete your comment?</h4><p>This comment will be permanently removed.</p><footer><button class="secondary-button" type="button" (click)="cancelDelete()" [disabled]="deleting()">Cancel</button><button class="delete-button" type="button" (click)="confirmDelete()" [disabled]="deleting()">{{ deleting() ? 'Deleting...' : 'Delete comment' }}</button></footer></section></div>
+    <div class="dialog-backdrop"><section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-comment-title" appModalAccessibility (modalEscape)="cancelDelete()"><h4 id="delete-comment-title">Delete your comment?</h4><p>This comment will be permanently removed.</p><footer><button class="secondary-button" type="button" (click)="cancelDelete()" [disabled]="deleting()" data-modal-initial-focus>Cancel</button><button class="delete-button" type="button" (click)="confirmDelete()" [disabled]="deleting()">{{ deleting() ? 'Deleting...' : 'Delete comment' }}</button></footer></section></div>
   }
 </section>

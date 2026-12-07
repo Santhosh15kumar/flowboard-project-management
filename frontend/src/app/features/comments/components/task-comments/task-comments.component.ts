@@ -1,22 +1,30 @@
 import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, EventEmitter, Input, OnChanges, Output, SimpleChanges, inject, signal } from '@angular/core';
+import { Component, ElementRef, EventEmitter, Input, OnChanges, Output, SimpleChanges, ViewChild, afterNextRender, inject, signal, Injector } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { finalize } from 'rxjs';
 import { AuthService } from '../../../../core/auth/auth.service';
 import { CommentService } from '../../data-access/comment.service';
 import { TaskComment } from '../../../../shared/models/comment.model';
+import { ModalAccessibilityDirective } from '../../../../shared/directives/modal-accessibility.directive';
 
 @Component({
   selector: 'app-task-comments',
   standalone: true,
-  imports: [DatePipe, ReactiveFormsModule],
+  imports: [DatePipe, ReactiveFormsModule, ModalAccessibilityDirective],
   templateUrl: './task-comments.component.html',
   styleUrl: './task-comments.component.scss',
 })
 export class TaskCommentsComponent implements OnChanges {
   private readonly commentService = inject(CommentService);
   private readonly auth = inject(AuthService);
+  private readonly host: HTMLElement = inject(ElementRef).nativeElement as HTMLElement;
+  private readonly injector = inject(Injector);
+  private pendingEditActionFocusId: number | null = null;
+
+  @ViewChild('editCommentInput') set editCommentInput(input: ElementRef<HTMLTextAreaElement> | undefined) {
+    input?.nativeElement.focus();
+  }
 
   @Input({ required: true }) projectId!: number;
   @Input({ required: true }) taskId!: number;
@@ -51,8 +59,18 @@ export class TaskCommentsComponent implements OnChanges {
     this.commentService.getForTask(this.projectId, this.taskId)
       .pipe(finalize(() => this.loading.set(false)))
       .subscribe({
-        next: (comments) => this.comments.set(comments),
-        error: (error: unknown) => this.loadError.set(this.getErrorMessage(error, 'We could not load comments.')),
+        next: (comments) => {
+          this.comments.set(comments);
+          if (this.pendingEditActionFocusId !== null) {
+            const commentId = this.pendingEditActionFocusId;
+            this.pendingEditActionFocusId = null;
+            this.restoreEditActionFocus(commentId);
+          }
+        },
+        error: (error: unknown) => {
+          this.pendingEditActionFocusId = null;
+          this.loadError.set(this.getErrorMessage(error, 'We could not load comments.'));
+        },
       });
   }
 
@@ -85,9 +103,11 @@ export class TaskCommentsComponent implements OnChanges {
 
   cancelEdit(): void {
     if (this.savingEdit()) return;
+    const commentId = this.editingId();
     this.editingId.set(null);
     this.editForm.reset();
     this.mutationError.set('');
+    if (commentId !== null) this.restoreEditActionFocus(commentId);
   }
 
   saveEdit(comment: TaskComment): void {
@@ -102,6 +122,7 @@ export class TaskCommentsComponent implements OnChanges {
         next: (updatedComment) => {
           this.comments.update((comments) => comments.map((item) => item.id === updatedComment.id ? updatedComment : item));
           this.editingId.set(null);
+          this.pendingEditActionFocusId = updatedComment.id;
           this.successMessage.set('Comment updated.');
           this.refreshAfterMutation();
         },
@@ -147,6 +168,12 @@ export class TaskCommentsComponent implements OnChanges {
   private refreshAfterMutation(): void {
     this.commentsChanged.emit();
     this.loadComments();
+  }
+
+  private restoreEditActionFocus(commentId: number): void {
+    afterNextRender(() => {
+      this.host.querySelector<HTMLButtonElement>(`[data-edit-comment-action="${commentId}"]`)?.focus();
+    }, { injector: this.injector });
   }
 
   private getErrorMessage(error: unknown, fallback: string): string {

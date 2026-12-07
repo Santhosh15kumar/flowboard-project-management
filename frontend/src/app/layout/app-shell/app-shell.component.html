@@ -1,6 +1,6 @@
 <div class="shell" [class.nav-open]="mobileNavOpen()">
-  <aside class="sidebar" id="primary-navigation" aria-label="Primary navigation">
-    <a class="brand" routerLink="/" (click)="closeMobileNav()" aria-label="FlowBoard dashboard">
+  <aside #sidebar class="sidebar" id="primary-navigation" aria-label="Primary navigation" [attr.inert]="mobileViewport() && !mobileNavOpen() ? '' : null" [attr.aria-hidden]="mobileViewport() && !mobileNavOpen() ? 'true' : null">
+      <a class="brand" routerLink="/" (click)="onSidebarNavigation()" aria-label="FlowBoard dashboard">
       <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
       <span class="brand-name">flowboard</span>
     </a>
@@ -11,11 +11,11 @@
     </div>
 
     <nav class="nav-list" aria-label="Workspace">
-      <a class="nav-item" routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }" (click)="closeMobileNav()">
+      <a class="nav-item" routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }" (click)="onSidebarNavigation()">
         <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="5" height="6" rx="1"/><rect x="11" y="3" width="6" height="4" rx="1"/><rect x="11" y="9" width="6" height="8" rx="1"/><rect x="3" y="11" width="5" height="6" rx="1"/></svg>
         <span>Dashboard</span>
       </a>
-      <a class="nav-item" routerLink="/projects" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }" (click)="closeMobileNav()">
+      <a class="nav-item" routerLink="/projects" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }" (click)="onSidebarNavigation()">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.75 5.5a1.75 1.75 0 0 1 1.75-1.75h3.1l1.7 1.8h6.2a1.75 1.75 0 0 1 1.75 1.75v7.2a1.75 1.75 0 0 1-1.75 1.75H4.5a1.75 1.75 0 0 1-1.75-1.75z"/><path d="M2.9 7.5h14.2"/></svg>
         <span>Projects</span>
       </a>
@@ -29,7 +29,7 @@
 
   <div class="shell-main">
     <header class="topbar">
-      <button class="menu-toggle" type="button" (click)="mobileNavOpen.set(!mobileNavOpen())" [attr.aria-expanded]="mobileNavOpen()" aria-controls="primary-navigation" [attr.aria-label]="mobileNavOpen() ? 'Close navigation' : 'Open navigation'">
+      <button #menuButton class="menu-toggle" type="button" (click)="toggleMobileNav()" [attr.aria-expanded]="mobileNavOpen()" aria-controls="primary-navigation" [attr.aria-label]="mobileNavOpen() ? 'Close navigation' : 'Open navigation'">
         @if (mobileNavOpen()) {
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg>
         } @else {
@@ -38,7 +38,7 @@
       </button>
       <div class="page-context">
         <p class="workspace-context">My workspace <span aria-hidden="true">/</span></p>
-        <h1>{{ pageTitle() }}</h1>
+        <h1 #pageTitleElement tabindex="-1">{{ pageTitle() }}</h1>
       </div>
       <div class="account-area">
         <span class="account-copy"><strong>{{ accountName() }}</strong><small>{{ user()?.email || 'Account details unavailable' }}</small></span>

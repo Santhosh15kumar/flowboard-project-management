@@ -1,6 +1,7 @@
 import { Component, EventEmitter, Input, OnChanges, Output, SimpleChanges, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Task, TaskPriority, TaskStatus } from '../../../../shared/models/task.model';
+import { ModalAccessibilityDirective } from '../../../../shared/directives/modal-accessibility.directive';
 
 export type TaskDialogMode = 'create' | 'edit';
 
@@ -22,7 +23,7 @@ export interface TaskFormSubmission {
 @Component({
   selector: 'app-task-dialog',
   standalone: true,
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, ModalAccessibilityDirective],
   templateUrl: './task-dialog.component.html',
   styleUrl: './task-dialog.component.scss',
 })

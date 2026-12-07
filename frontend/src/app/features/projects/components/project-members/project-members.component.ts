@@ -2,11 +2,12 @@ import { DatePipe } from '@angular/common';
 import { Component, EventEmitter, Input, Output, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { ProjectMember } from '../../../../shared/models/project-member.model';
+import { ModalAccessibilityDirective } from '../../../../shared/directives/modal-accessibility.directive';
 
 @Component({
   selector: 'app-project-members',
   standalone: true,
-  imports: [DatePipe, ReactiveFormsModule],
+  imports: [DatePipe, ReactiveFormsModule, ModalAccessibilityDirective],
   templateUrl: './project-members.component.html',
   styleUrl: './project-members.component.scss',
 })

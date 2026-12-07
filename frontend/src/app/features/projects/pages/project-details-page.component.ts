@@ -25,11 +25,12 @@ import { TaskAssigneeOption, TaskDialogComponent, TaskDialogMode, TaskFormSubmis
 import { TaskCommentsComponent } from '../../comments/components/task-comments/task-comments.component';
 import { ProjectActivityComponent } from '../../activity/components/project-activity/project-activity.component';
 import { ProjectMembersComponent } from '../components/project-members/project-members.component';
+import { ModalAccessibilityDirective } from '../../../shared/directives/modal-accessibility.directive';
 
 @Component({
   selector: 'app-project-details-page',
   standalone: true,
-  imports: [DatePipe, ReactiveFormsModule, RouterLink, TaskDialogComponent, TaskCommentsComponent, ProjectActivityComponent, ProjectMembersComponent],
+  imports: [DatePipe, ReactiveFormsModule, RouterLink, TaskDialogComponent, TaskCommentsComponent, ProjectActivityComponent, ProjectMembersComponent, ModalAccessibilityDirective],
   templateUrl: './project-details-page.component.html',
   styleUrl: './project-details-page.component.scss',
 })
