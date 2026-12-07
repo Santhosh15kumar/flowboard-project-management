@@ -1,0 +1,53 @@
+<section class="members-panel" aria-labelledby="members-heading">
+  <header class="panel-heading">
+    <div><p class="eyebrow">ACCESS</p><h2 id="members-heading">Project members</h2><p>People who can collaborate on this project.</p></div>
+    @if (!loading && !loadError) { <span class="member-count">{{ members.length + 1 }}</span> }
+  </header>
+
+  @if (successMessage) { <p class="feedback success-feedback" role="status">{{ successMessage }}</p> }
+  @if (addError || removeError) { <p class="feedback error-feedback" role="alert">{{ addError || removeError }}</p> }
+
+  <ul class="member-list">
+    <li class="member-row owner-row">
+      <span class="avatar owner-avatar" aria-hidden="true">{{ ownerName.trim().charAt(0).toUpperCase() || 'O' }}</span>
+      <span class="member-identity"><strong>{{ ownerName }}</strong>@if (ownerEmail) { <span>{{ ownerEmail }}</span> }</span>
+      <span class="role-badge owner-role">Owner</span>
+    </li>
+
+    @if (loading) {
+      <li class="list-state" role="status"><span class="spinner" aria-hidden="true"></span> Loading members...</li>
+    } @else if (loadError) {
+      <li class="list-state error-state" role="alert"><span>{{ loadError }}</span><button class="secondary-button" type="button" (click)="retry.emit()">Try again</button></li>
+    } @else if (members.length === 0) {
+      <li class="list-state empty-state">No additional members have joined this project.</li>
+    } @else {
+      @for (member of members; track member.id) {
+        <li class="member-row">
+          <span class="avatar" aria-hidden="true">{{ member.name.trim().charAt(0).toUpperCase() || '?' }}</span>
+          <span class="member-identity"><strong>{{ member.name }}</strong><span>{{ member.email }}</span></span>
+          <span class="role-badge">{{ member.role === 'admin' ? 'Admin' : 'Member' }}</span>
+          @if (member.joined_at) { <time class="joined-date" [attr.datetime]="member.joined_at">Joined {{ member.joined_at | date: 'MMM d, y' }}</time> }
+          @if (canManage) { <button class="remove-button" type="button" (click)="requestRemove(member)" [disabled]="adding || removingUserId !== null" [attr.aria-label]="'Remove ' + member.name + ' from this project'">Remove</button> }
+        </li>
+      }
+    }
+  </ul>
+
+  @if (canManage) {
+    <form class="add-member-form" [formGroup]="addMemberForm" (ngSubmit)="submitAdd()" novalidate>
+      <div class="add-member-copy"><h3>Add a member</h3><p>Enter an existing FlowBoard user ID. User search and email invitations are not available.</p></div>
+      <div class="add-controls">
+        <label for="member-user-id">User ID</label>
+        <input id="member-user-id" type="text" inputmode="numeric" autocomplete="off" formControlName="userId" placeholder="For example, 42" [attr.aria-invalid]="addMemberForm.controls.userId.invalid && addMemberForm.controls.userId.touched" aria-describedby="member-user-id-help" />
+        @if (addMemberForm.controls.userId.touched && addMemberForm.controls.userId.hasError('required')) { <span class="field-error">Enter a user ID.</span> }
+        @else if (addMemberForm.controls.userId.touched && addMemberForm.controls.userId.hasError('pattern')) { <span class="field-error">Enter a positive whole-number user ID.</span> }
+        <span id="member-user-id-help" class="sr-only">The user ID must belong to an existing FlowBoard user who is not already a member.</span>
+        <button class="primary-button" type="submit" [disabled]="adding || removingUserId !== null">{{ adding ? 'Adding...' : 'Add member' }}</button>
+      </div>
+    </form>
+  }
+
+  @if (pendingRemoval(); as member) {
+    <div class="dialog-backdrop"><section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="remove-member-title" aria-describedby="remove-member-description"><span class="remove-mark" aria-hidden="true">!</span><h3 id="remove-member-title">Remove this member?</h3><p id="remove-member-description"><strong>{{ member.name }}</strong> will lose access to this project. Their assigned tasks will become unassigned.</p><footer><button class="secondary-button" type="button" (click)="cancelRemove()">Cancel</button><button class="danger-button" type="button" (click)="confirmRemove()">Remove member</button></footer></section></div>
+  }
+</section>

@@ -20,6 +20,26 @@
       </div>
     </header>
 
+    @if (isProjectOwner()) {
+      <app-project-members
+        [members]="members()"
+        [ownerName]="ownerName()"
+        [ownerEmail]="ownerEmail()"
+        [loading]="membersLoading()"
+        [loadError]="membersError()"
+        [canManage]="isProjectOwner()"
+        [addMemberForm]="addMemberForm"
+        [adding]="addingMember()"
+        [addError]="addMemberError()"
+        [successMessage]="memberSuccess()"
+        [removingUserId]="removingMemberId()"
+        [removeError]="removeMemberError()"
+        (addSubmitted)="addProjectMember()"
+        (retry)="loadMembers()"
+        (removeConfirmed)="removeProjectMember($event)"
+      />
+    }
+
     <section class="tasks-section" aria-labelledby="tasks-heading">
       <div class="section-heading">
         <div><p class="eyebrow">PROJECT WORK</p><h2 id="tasks-heading">Tasks</h2><p class="section-subtitle">A focused view of work in this project.</p></div>
@@ -63,7 +83,6 @@
           </footer>
         }
       }
-      @if (membersError()) { <p class="assignee-note" role="status">{{ membersError() }} Existing assignee IDs remain available on tasks.</p> }
     </section>
 
     <app-project-activity class="project-activity" [projectId]="currentProject.id" [refreshKey]="activityRefreshKey()" />

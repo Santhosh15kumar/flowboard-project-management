@@ -9,3 +9,7 @@ export interface ProjectMember {
   role: ProjectMemberRole;
   joined_at: string | null;
 }
+
+export interface AddProjectMemberRequest {
+  user_id: number;
+}

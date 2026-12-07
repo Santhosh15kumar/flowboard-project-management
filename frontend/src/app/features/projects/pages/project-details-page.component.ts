@@ -1,12 +1,12 @@
 import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal } from '@angular/core';
-import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { debounceTime, distinctUntilChanged, finalize } from 'rxjs';
 import { AuthService } from '../../../core/auth/auth.service';
-import { ProjectMember } from '../../../shared/models/project-member.model';
+import { AddProjectMemberRequest, ProjectMember } from '../../../shared/models/project-member.model';
 import { Project } from '../../../shared/models/project.model';
 import {
   PaginatedTasks,
@@ -24,11 +24,12 @@ import { TaskService } from '../../tasks/data-access/task.service';
 import { TaskAssigneeOption, TaskDialogComponent, TaskDialogMode, TaskFormSubmission } from '../../tasks/components/task-dialog/task-dialog.component';
 import { TaskCommentsComponent } from '../../comments/components/task-comments/task-comments.component';
 import { ProjectActivityComponent } from '../../activity/components/project-activity/project-activity.component';
+import { ProjectMembersComponent } from '../components/project-members/project-members.component';
 
 @Component({
   selector: 'app-project-details-page',
   standalone: true,
-  imports: [DatePipe, ReactiveFormsModule, RouterLink, TaskDialogComponent, TaskCommentsComponent, ProjectActivityComponent],
+  imports: [DatePipe, ReactiveFormsModule, RouterLink, TaskDialogComponent, TaskCommentsComponent, ProjectActivityComponent, ProjectMembersComponent],
   templateUrl: './project-details-page.component.html',
   styleUrl: './project-details-page.component.scss',
 })
@@ -47,6 +48,17 @@ export class ProjectDetailsPageComponent implements OnInit {
   readonly projectNotFound = signal(false);
   readonly projectError = signal('');
   readonly currentUserId = computed(() => this.auth.user()?.id ?? null);
+  readonly isProjectOwner = computed(() => this.project()?.owner_id === this.currentUserId());
+  readonly ownerName = computed(() => {
+    const user = this.auth.user();
+    const project = this.project();
+    return user && project && user.id === project.owner_id ? user.name?.trim() || 'You' : 'Project owner';
+  });
+  readonly ownerEmail = computed(() => {
+    const user = this.auth.user();
+    const project = this.project();
+    return user && project && user.id === project.owner_id ? user.email : '';
+  });
 
   readonly tasks = signal<Task[]>([]);
   readonly pagination = signal<PaginatedTasks['pagination'] | null>(null);
@@ -66,6 +78,14 @@ export class ProjectDetailsPageComponent implements OnInit {
   readonly members = signal<ProjectMember[]>([]);
   readonly membersLoading = signal(false);
   readonly membersError = signal('');
+  readonly addMemberForm = new FormGroup({
+    userId: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.pattern(/^[1-9]\d*$/)] }),
+  });
+  readonly addingMember = signal(false);
+  readonly addMemberError = signal('');
+  readonly memberSuccess = signal('');
+  readonly removingMemberId = signal<number | null>(null);
+  readonly removeMemberError = signal('');
   readonly assigneeOptions = computed<TaskAssigneeOption[]>(() => {
     const project = this.project();
     if (!project) return [];
@@ -120,7 +140,7 @@ export class ProjectDetailsPageComponent implements OnInit {
       next: (project) => {
         this.project.set(project);
         this.loadTasks();
-        this.loadMembers();
+        if (this.isProjectOwner()) this.loadMembers();
       },
       error: (error: unknown) => {
         if (this.handleUnauthorized(error)) return;
@@ -181,7 +201,7 @@ export class ProjectDetailsPageComponent implements OnInit {
 
   loadMembers(): void {
     const projectId = this.projectIdValue;
-    if (projectId === null) return;
+    if (projectId === null || !this.isProjectOwner()) return;
     this.membersLoading.set(true);
     this.membersError.set('');
     this.projectMemberService.getForProject(projectId).pipe(finalize(() => this.membersLoading.set(false))).subscribe({
@@ -197,6 +217,61 @@ export class ProjectDetailsPageComponent implements OnInit {
     const value = (event.target as HTMLSelectElement).value;
     this.statusFilter.set(value as TaskStatus | '');
     this.reloadFromFirstPage();
+  }
+
+  addProjectMember(): void {
+    const projectId = this.projectIdValue;
+    if (projectId === null || !this.isProjectOwner() || this.addingMember() || this.removingMemberId() !== null) return;
+    this.addMemberForm.markAllAsTouched();
+    if (this.addMemberForm.invalid) return;
+
+    const userId = Number(this.addMemberForm.controls.userId.value);
+    if (!Number.isSafeInteger(userId) || userId <= 0) return;
+    const request: AddProjectMemberRequest = { user_id: userId };
+    this.addMemberError.set('');
+    this.removeMemberError.set('');
+    this.memberSuccess.set('');
+    this.addingMember.set(true);
+    this.projectMemberService.add(projectId, request).pipe(finalize(() => this.addingMember.set(false))).subscribe({
+      next: (member) => {
+        this.members.update((members) => [...members.filter((item) => item.user_id !== member.user_id), member]);
+        this.addMemberForm.reset();
+        this.memberSuccess.set('Project member added.');
+        this.loadMembers();
+        this.loadTasks();
+        this.refreshActivity();
+      },
+      error: (error: unknown) => {
+        if (this.handleUnauthorized(error)) return;
+        this.addMemberError.set(this.getErrorMessage(error, 'We could not add this project member.'));
+      },
+    });
+  }
+
+  removeProjectMember(userId: number): void {
+    const projectId = this.projectIdValue;
+    if (projectId === null || !this.isProjectOwner() || this.addingMember() || this.removingMemberId() !== null) return;
+    this.addMemberError.set('');
+    this.removeMemberError.set('');
+    this.memberSuccess.set('');
+    this.removingMemberId.set(userId);
+    this.projectMemberService.remove(projectId, userId).pipe(finalize(() => this.removingMemberId.set(null))).subscribe({
+      next: () => {
+        this.members.update((members) => members.filter((member) => member.user_id !== userId));
+        if (this.assigneeFilter() === userId) {
+          this.assigneeFilter.set('');
+          this.page.set(1);
+        }
+        this.memberSuccess.set('Project member removed. Their assigned tasks are now unassigned.');
+        this.loadMembers();
+        this.loadTasks();
+        this.refreshActivity();
+      },
+      error: (error: unknown) => {
+        if (this.handleUnauthorized(error)) return;
+        this.removeMemberError.set(this.getErrorMessage(error, 'We could not remove this project member.'));
+      },
+    });
   }
 
   setPriorityFilter(event: Event): void {
