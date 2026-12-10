@@ -3,8 +3,14 @@ import { environment } from '../../environments/environment';
 
 export function validateApiBaseUrl(apiBaseUrl: string, production: boolean): string {
   apiBaseUrl = apiBaseUrl.trim();
+
   if (!apiBaseUrl || apiBaseUrl.includes('__SET_PRODUCTION_API_URL__')) {
     throw new Error('A production API URL must be configured before deploying FlowBoard.');
+  }
+
+  // Allow only the intended same-origin API route.
+  if (apiBaseUrl === '/api') {
+    return apiBaseUrl;
   }
 
   let parsedUrl: URL;
@@ -22,12 +28,15 @@ export function validateApiBaseUrl(apiBaseUrl: string, production: boolean): str
     .replace(/^\[|\]$/g, '')
     .toLowerCase()
     .replace(/\.$/, '');
+
   const isLocalhost = hostname === 'localhost' || hostname.endsWith('.localhost');
   const isIpv4Loopback = /^127(?:\.\d{1,3}){3}$/.test(hostname);
   const isIpv6Loopback = hostname === '::1';
 
   if (production && (isLocalhost || isIpv4Loopback || isIpv6Loopback || hostname === '0.0.0.0')) {
-    throw new Error('The production FlowBoard API URL cannot point to a loopback or unspecified host.');
+    throw new Error(
+      'The production FlowBoard API URL cannot point to a loopback or unspecified host.',
+    );
   }
 
   return apiBaseUrl.replace(/\/$/, '');

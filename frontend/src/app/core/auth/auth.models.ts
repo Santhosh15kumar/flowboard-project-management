@@ -13,11 +13,6 @@ export interface RegisterRequest extends AuthCredentials {
   name: string;
 }
 
-export interface AuthResponse {
-  user: AuthUser;
-  token: string;
-}
-
 export interface ApiEnvelope<T> {
   success: boolean;
   message?: string;

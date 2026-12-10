@@ -8,6 +8,9 @@
   @if (errorMessage()) {
     <div class="form-alert" role="alert"><span aria-hidden="true">!</span>{{ errorMessage() }}</div>
   }
+  @if (successMessage()) {
+    <div class="form-success" role="status">{{ successMessage() }}</div>
+  }
 
   <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
     <div class="field">

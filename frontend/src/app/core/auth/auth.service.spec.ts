@@ -2,25 +2,74 @@ import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
+import { User } from 'firebase/auth';
+import { firstValueFrom } from 'rxjs';
 import { API_BASE_URL } from '../api.config';
 import { authInterceptor } from '../interceptors/auth.interceptor';
 import { AuthService } from './auth.service';
+import { FirebaseAuthClient } from './firebase-auth.client';
 
-const TOKEN_KEY = 'flowboard_access_token';
 const API_URL = 'http://localhost:5000/api';
 
-describe('AuthService session restoration', () => {
+class FirebaseAuthClientStub {
+  currentUser: User | null = null;
+  readonly setSessionPersistence = vi.fn(async () => undefined);
+  readonly login = vi.fn(async (_email: string, _password: string) => this.setCurrentUser(createFirebaseUser('login-user')));
+  readonly register = vi.fn(async (_email: string, _password: string, _name: string) => {
+    this.currentUser = createFirebaseUser('register-user');
+    return this.currentUser;
+  });
+  readonly sendVerificationEmail = vi.fn(async (_user: User) => undefined);
+  readonly logout = vi.fn(async () => { this.setCurrentUser(null); });
+  readonly getIdToken = vi.fn(async () => this.currentUser ? 'firebase-id-token' : null);
+  private readonly listeners = new Set<(user: User | null) => void>();
+
+  observeAuthState(next: (user: User | null) => void): () => void {
+    this.listeners.add(next);
+    queueMicrotask(() => next(this.currentUser));
+    return () => this.listeners.delete(next);
+  }
+
+  setCurrentUser(user: User | null): User | null {
+    this.currentUser = user;
+    for (const listener of this.listeners) listener(user);
+    return user;
+  }
+}
+
+function createFirebaseUser(uid: string): User {
+  return {
+    uid,
+    email: `${uid}@example.test`,
+    displayName: null,
+    getIdToken: vi.fn(async () => 'firebase-id-token'),
+  } as unknown as User;
+}
+
+describe('AuthService Firebase session handling', () => {
   let auth: AuthService;
   let http: HttpTestingController;
+  let firebase: FirebaseAuthClientStub;
+
+  async function expectProfileRequest() {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    const provision = http.expectOne(`${API_URL}/auth/provision`);
+    expect(provision.request.method).toBe('POST');
+    provision.flush({ success: true, data: { user: { id: 7, email: 'person@example.test' } } });
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    return http.expectOne(`${API_URL}/auth/me`);
+  }
 
   beforeEach(() => {
     sessionStorage.clear();
+    firebase = new FirebaseAuthClientStub();
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
         provideHttpClient(withInterceptors([authInterceptor])),
         provideHttpClientTesting(),
         { provide: API_BASE_URL, useValue: API_URL },
+        { provide: FirebaseAuthClient, useValue: firebase },
       ],
     });
     auth = TestBed.inject(AuthService);
@@ -32,120 +81,87 @@ describe('AuthService session restoration', () => {
     sessionStorage.clear();
   });
 
-  it('becomes anonymous without making a request when no token is stored', async () => {
+  it('restores anonymously when Firebase has no current user', async () => {
     await auth.restoreSession();
 
+    expect(firebase.setSessionPersistence).toHaveBeenCalledOnce();
     expect(auth.status()).toBe('anonymous');
     http.expectNone(`${API_URL}/auth/me`);
   });
 
-  it('establishes the authenticated user after successful restoration', async () => {
-    sessionStorage.setItem(TOKEN_KEY, 'test-token');
+  it('provisions a restored Firebase identity, then validates its numeric D1 profile', async () => {
+    firebase.currentUser = createFirebaseUser('restored-user');
     const restoration = auth.restoreSession();
-    http.expectOne(`${API_URL}/auth/me`).flush({
-      success: true,
-      data: { user: { id: 7, email: 'person@example.test' } },
-    });
+    const request = await expectProfileRequest();
+
+    expect(request.request.method).toBe('GET');
+    expect(request.request.headers.get('Authorization')).toBe('Bearer firebase-id-token');
+    request.flush({ success: true, data: { user: { id: 7, email: 'person@example.test' } } });
     await restoration;
 
     expect(auth.status()).toBe('authenticated');
     expect(auth.user()).toEqual({ id: 7, email: 'person@example.test' });
-    expect(sessionStorage.getItem(TOKEN_KEY)).toBe('test-token');
+    expect(sessionStorage.getItem('flowboard_access_token')).toBeNull();
   });
 
-  it('clears the token once when the backend confirms the session is invalid', async () => {
-    sessionStorage.setItem(TOKEN_KEY, 'expired-token');
-    const removeItem = vi.spyOn(Storage.prototype, 'removeItem');
-    const restoration = auth.restoreSession();
-    http.expectOne(`${API_URL}/auth/me`).flush(
-      { success: false, message: 'Invalid or expired authentication token' },
-      { status: 401, statusText: 'Unauthorized' },
-    );
-    await restoration;
-
+  it('sends email verification after Firebase registration before allowing profile provisioning', async () => {
+    await auth.restoreSession();
+    const registration = firstValueFrom(auth.register({
+      name: '  Ada Lovelace ', email: ' ADA@example.test ', password: 'long-enough-password',
+    }));
+    await expect(registration).rejects.toThrow('Verify your email');
+    expect(firebase.register).toHaveBeenCalledExactlyOnceWith('ADA@example.test', 'long-enough-password', 'Ada Lovelace');
+    expect(firebase.sendVerificationEmail).toHaveBeenCalledOnce();
+    expect(firebase.logout).toHaveBeenCalledOnce();
     expect(auth.status()).toBe('anonymous');
-    expect(sessionStorage.getItem(TOKEN_KEY)).toBeNull();
-    expect(removeItem).toHaveBeenCalledTimes(1);
-    removeItem.mockRestore();
+    http.expectNone(`${API_URL}/auth/provision`);
+    http.expectNone(`${API_URL}/auth/me`);
   });
 
-  it('does not let an old validation response clear a newer successful login', async () => {
-    sessionStorage.setItem(TOKEN_KEY, 'old-token');
-    const restoration = auth.restoreSession();
-    const oldValidation = http.expectOne(`${API_URL}/auth/me`);
+  it('provisions after Firebase login and loads the numeric D1 application profile', async () => {
+    await auth.restoreSession();
+    const login = firstValueFrom(auth.login({ email: 'ada@example.test', password: 'password' }));
+    const request = await expectProfileRequest();
+    request.flush({ success: true, data: { user: { id: 21, email: 'ada@example.test' } } });
 
-    const login = auth.login({ email: 'new@example.test', password: 'password' }).subscribe();
-    http.expectOne(`${API_URL}/auth/login`).flush({
-      success: true,
-      data: {
-        user: { id: 21, email: 'new@example.test', name: 'New User' },
-        token: 'new-token',
-      },
-    });
-    login.unsubscribe();
-
-    oldValidation.flush(
-      { success: false, message: 'Invalid or expired authentication token' },
-      { status: 401, statusText: 'Unauthorized' },
-    );
-    await restoration;
-
-    expect(sessionStorage.getItem(TOKEN_KEY)).toBe('new-token');
-    expect(auth.status()).toBe('authenticated');
-    expect(auth.user()).toEqual({ id: 21, email: 'new@example.test', name: 'New User' });
+    await expect(login).resolves.toEqual({ id: 21, email: 'ada@example.test' });
+    expect(firebase.login).toHaveBeenCalledExactlyOnceWith('ada@example.test', 'password');
+    http.expectNone(`${API_URL}/auth/login`);
+    expect(request.request.method).toBe('GET');
   });
 
-  it('preserves the token and exposes recovery after a network failure', async () => {
-    sessionStorage.setItem(TOKEN_KEY, 'saved-token');
+  it('keeps Firebase signed in and enters recovery when the Worker rejects profile verification', async () => {
+    firebase.currentUser = createFirebaseUser('valid-firebase-user');
     const restoration = auth.restoreSession();
-    http.expectOne(`${API_URL}/auth/me`).error(new ProgressEvent('error'));
+    const request = await expectProfileRequest();
+    request.flush({ success: false, message: 'Unauthorized' }, { status: 401, statusText: 'Unauthorized' });
     await restoration;
 
     expect(auth.status()).toBe('recovery');
+    expect(firebase.currentUser?.uid).toBe('valid-firebase-user');
     expect(auth.recoveryError()).toBeTruthy();
-    expect(sessionStorage.getItem(TOKEN_KEY)).toBe('saved-token');
   });
 
-  it('preserves the token after a server error', async () => {
-    sessionStorage.setItem(TOKEN_KEY, 'saved-token');
+  it('preserves Firebase session state and exposes recovery after a network failure', async () => {
+    firebase.currentUser = createFirebaseUser('saved-user');
     const restoration = auth.restoreSession();
-    http.expectOne(`${API_URL}/auth/me`).flush(
-      { success: false, message: 'Server error' },
-      { status: 500, statusText: 'Server Error' },
-    );
+    (await expectProfileRequest()).error(new ProgressEvent('error'));
     await restoration;
 
     expect(auth.status()).toBe('recovery');
-    expect(sessionStorage.getItem(TOKEN_KEY)).toBe('saved-token');
+    expect(auth.recoveryError()).toContain('could not reach the API');
+    expect(firebase.currentUser?.uid).toBe('saved-user');
   });
 
-  it('preserves the token when session validation times out', async () => {
-    vi.useFakeTimers();
-    sessionStorage.setItem(TOKEN_KEY, 'saved-token');
-    const restoration = auth.restoreSession();
-    http.expectOne(`${API_URL}/auth/me`);
-
-    await vi.advanceTimersByTimeAsync(10_001);
-    await restoration;
-    vi.useRealTimers();
-
-    expect(auth.status()).toBe('recovery');
-    expect(auth.restoringSession()).toBe(false);
-    expect(sessionStorage.getItem(TOKEN_KEY)).toBe('saved-token');
-  });
-
-  it('allows a retry after a recoverable failure to authenticate successfully', async () => {
-    sessionStorage.setItem(TOKEN_KEY, 'saved-token');
+  it('allows profile verification to be retried after a temporary server error', async () => {
+    firebase.currentUser = createFirebaseUser('retry-user');
     const firstAttempt = auth.restoreSession();
-    http.expectOne(`${API_URL}/auth/me`).flush({}, { status: 503, statusText: 'Unavailable' });
+    (await expectProfileRequest()).flush({}, { status: 503, statusText: 'Unavailable' });
     await firstAttempt;
     expect(auth.status()).toBe('recovery');
 
     const retry = auth.restoreSession();
-    http.expectOne(`${API_URL}/auth/me`).flush({
-      success: true,
-      data: { user: { id: 12, email: 'retry@example.test' } },
-    });
+    (await expectProfileRequest()).flush({ success: true, data: { user: { id: 12, email: 'retry@example.test' } } });
     await retry;
 
     expect(auth.status()).toBe('authenticated');
@@ -153,23 +169,43 @@ describe('AuthService session restoration', () => {
     expect(auth.recoveryError()).toBeNull();
   });
 
-  it('treats a malformed successful response as recoverable, not invalid authentication', async () => {
-    sessionStorage.setItem(TOKEN_KEY, 'saved-token');
+  it('keeps an unverified Firebase user out of the app until provisioning succeeds', async () => {
+    firebase.currentUser = createFirebaseUser('unverified-user');
     const restoration = auth.restoreSession();
-    http.expectOne(`${API_URL}/auth/me`).flush({ success: true, data: {} });
+    const provision = await (async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      return http.expectOne(`${API_URL}/auth/provision`);
+    })();
+    provision.flush({ success: false, message: 'Verify email' }, { status: 403, statusText: 'Forbidden' });
     await restoration;
-
     expect(auth.status()).toBe('recovery');
-    expect(sessionStorage.getItem(TOKEN_KEY)).toBe('saved-token');
+    http.expectNone(`${API_URL}/auth/me`);
   });
 
-  it('clears the token on explicit logout', () => {
-    sessionStorage.setItem(TOKEN_KEY, 'saved-token');
+  it('does not let a stale profile response replace a newer Firebase identity', async () => {
+    firebase.currentUser = createFirebaseUser('old-user');
+    const restoration = auth.restoreSession();
+    const oldRequest = await expectProfileRequest();
+    firebase.setCurrentUser(createFirebaseUser('new-user'));
+    const newRequest = await expectProfileRequest();
+    newRequest.flush({ success: true, data: { user: { id: 41, email: 'new@example.test' } } });
+    oldRequest.flush({ success: true, data: { user: { id: 40, email: 'old@example.test' } } });
+    await restoration;
+    await vi.waitFor(() => expect(auth.status()).toBe('authenticated'));
+
+    expect(auth.user()).toEqual({ id: 41, email: 'new@example.test' });
+  });
+
+  it('clears the Firebase session on explicit logout without storing tokens in Web Storage', async () => {
+    firebase.currentUser = createFirebaseUser('logout-user');
     vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
 
     auth.logout();
+    await Promise.resolve();
 
-    expect(sessionStorage.getItem(TOKEN_KEY)).toBeNull();
+    expect(firebase.logout).toHaveBeenCalledOnce();
+    expect(firebase.currentUser).toBeNull();
     expect(auth.status()).toBe('anonymous');
+    expect(sessionStorage.getItem('flowboard_access_token')).toBeNull();
   });
 });

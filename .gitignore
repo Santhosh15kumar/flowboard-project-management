@@ -11,6 +11,15 @@ build/
 .env
 .env.*
 !.env.example
+.dev.vars
+.dev.vars.*
+.wrangler/
+
+# Local SQLite database files
+*.db
+*.sqlite
+*.sqlite3
+*.sqlitedb
 
 # Logs
 *.log

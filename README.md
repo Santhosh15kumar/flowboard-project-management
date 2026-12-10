@@ -1,214 +1,240 @@
 # FlowBoard
 
-FlowBoard is a full-stack project management application for organizing projects, tracking tasks, assigning work, and keeping project discussions and activity in one place. The repository contains an Angular single-page application, an Express REST API, and a MySQL schema.
+FlowBoard is a project management application for organizing projects, tracking work, assigning tasks, and keeping discussions and activity together. It has two deployment paths: the local/Docker Express + MySQL application, and a separately implemented Cloudflare Worker + D1 API with Angular static assets. The Cloudflare configuration is prepared but has **not been deployed**.
 
-The application is designed for local development. No production deployment is configured or claimed by this repository.
+## Key features
 
-## Implemented features
+- Firebase Email/Password registration and login, Firebase ID-token sessions, profile restoration, and sign-out.
+- Owner-scoped project creation, listing, editing, deletion, and detail views.
+- Task CRUD with search, status/priority/assignee filters, sorting, and pagination.
+- Project members added by existing user ID; removal also clears task assignments.
+- Task comments with author-restricted edit/delete and project activity history.
+- Dashboard counters and a recent-project list.
+- Responsive Angular shell, authentication screens, project/task views, comments, members, and activity.
 
-- Account registration and login with JWT authentication and session restoration.
-- Owner-scoped project listing, creation, editing, and deletion.
-- Project detail views with task listing, creation, editing, and deletion.
-- Task search, status/priority/assignee filters, sorting, and pagination.
-- Task statuses (`todo`, `in_progress`, `done`) and priorities (`low`, `medium`, `high`).
-- Task assignment to the project owner or an existing project member, including clearing an assignment.
-- Project member listing, adding by existing user ID, and removal. Removal also unassigns that member's tasks in the backend.
-- Task comments with add, edit, and delete operations.
-- Project activity history for task, comment, and project-member events.
-- Dashboard counters for projects, tasks, task statuses, and overdue tasks, plus a recent project list.
-- Responsive authenticated application shell and login/registration screens.
+## Screenshots
 
-## Technology stack
+Screenshots are not included yet.
 
-| Area | Technology |
-| --- | --- |
-| Frontend | Angular 22, standalone components, TypeScript, Angular Router, SCSS, Signals, RxJS, Reactive Forms |
-| Backend | Node.js, Express 5, TypeScript, REST APIs |
-| Database | MySQL 8, `mysql2` connection pool |
-| Authentication | JWT (`jsonwebtoken`), password hashing with `bcrypt` |
-| Frontend tests | Angular CLI unit-test builder with Vitest and jsdom |
+## Technology and architecture
 
-## Architecture
+| Area | Local and Docker implementation | Cloudflare implementation |
+| --- | --- | --- |
+| Frontend | Angular 22, standalone components, TypeScript, SCSS, Signals/RxJS, Angular Router | Same Angular build served as Worker static assets |
+| API | Node.js, Express 5, TypeScript, REST | Separate TypeScript Worker using `jose` and D1 |
+| Database | MySQL 8 via `mysql2` | Cloudflare D1 (SQLite) |
+| Authentication | Express JWT + bcrypt password verification | Firebase Email/Password; Worker verifies Firebase RS256 ID tokens |
 
-- **Angular frontend:** Feature-based standalone components. Core authentication, guards, API configuration, and the JWT interceptor are separated from feature pages and shared models.
-- **Express backend:** Routes mount controllers, which call services for validation, authorization, and database operations. Requests and responses use JSON envelopes with a `success` property and optional `message`/`data`.
-- **MySQL database:** Relational tables model users, owned projects, tasks, memberships, task comments, and project activity. Foreign keys enforce relationships and define delete behavior.
+The existing Angular development environment and Docker deployment target Express at `http://localhost:5000/api`; the production Cloudflare Angular build uses `/api` so assets and Worker API share one origin. Firebase ID tokens are accepted by the Cloudflare Worker, not by the unchanged Express backend. Use the combined local Wrangler workflow below for Firebase authentication. MySQL and D1 remain separate stores; MySQL users/passwords are not migrated to D1. Existing D1 users may link only after Firebase verifies the matching email; their numeric D1 IDs and password hashes are preserved.
 
-## Repository structure
+The Angular development and production environment files are already configured locally with the Firebase Web App settings. These client settings are not Firebase service-account credentials. For another Firebase project or Angular environment, copy that environment's Web App configuration from Firebase Console (**Project settings → General → Your apps**) into the appropriate Angular environment configuration. Keep its `projectId` consistent with the Worker `FIREBASE_PROJECT_ID`. Never put a service-account JSON file, private key, or other server credential in Angular source or environment files.
+
+### Repository layout
 
 ```text
-flowboard-project-management/
-|-- backend/
-|   `-- src/
-|       |-- config/        # MySQL connection pool
-|       |-- controllers/   # HTTP request/response handlers
-|       |-- middleware/    # JWT authentication
-|       |-- routes/        # Auth, project, task, dashboard routes
-|       |-- services/      # Business rules and database operations
-|       `-- types/         # Backend request, entity, and activity types
-|-- database/
-|   `-- schema.sql         # MySQL table definitions and constraints
-|-- docs/                  # Reserved for project documentation
-`-- frontend/
-    `-- src/app/
-        |-- core/          # API config, auth, guards, interceptor
-        |-- features/      # Auth, dashboard, projects, tasks, comments, activity
-        |-- layout/        # Authenticated application shell
-        `-- shared/        # Shared models and reusable UI
+backend/                 Express + MySQL API
+database/schema.sql      MySQL schema dump (contains DROP statements)
+database/schema.d1.sql   D1 schema for six application tables
+frontend/                Angular app, Docker/Nginx config, Cloudflare asset config
+worker-api/              Cloudflare Worker API, D1 access, tests
+cloudflare-poc/          Isolated password-hashing benchmark (not production auth)
+compose.yaml             Local Docker services: frontend, backend, MySQL
 ```
 
 ## Prerequisites
 
-- Node.js and npm. The repository does not declare a minimum Node.js version; the frontend package metadata specifies npm 9.8.1.
-- MySQL 8 and the MySQL command-line client (`mysql`).
-- PowerShell for the commands below, or equivalent commands for your operating system.
+- Node.js and npm compatible with the installed Angular and Worker toolchains.
+- MySQL 8 for local Express development, or Docker Engine/Desktop with Compose support.
+- For Cloudflare setup: a Cloudflare account with Workers and D1 available, Wrangler CLI (included in the frontend/Worker project dependencies), and the existing `flowboard-db` D1 database.
 
-## Local setup
+## Local development: Express + MySQL
 
-Run commands from the repository root unless noted otherwise.
+### 1. Create the database
 
-### 1. Create and initialize the database
-
-The schema file is a MySQL dump for `flowboard_db`; it does not create the database itself. Create a fresh database, then import the schema:
+The MySQL dump targets `flowboard_db` but does not create it:
 
 ```powershell
 mysql -u root -p -e "CREATE DATABASE flowboard_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
 cmd /c "mysql -u root -p flowboard_db < database\schema.sql"
 ```
 
-The schema contains `DROP TABLE IF EXISTS` statements. Importing it into a database with existing FlowBoard data will drop and recreate those tables. Back up any data you need and use a fresh database for initial setup.
+`database/schema.sql` contains `DROP TABLE IF EXISTS` statements. Import it only into a fresh database or after taking a backup; importing it into an existing database drops and recreates its tables.
 
-### 2. Configure and start the backend
+### 2. Configure and run the backend
 
-Create `backend/.env` if it does not already exist, then add the variables shown below with values for your local MySQL setup. Keep real credentials and signing secrets in the ignored `.env` file; do not commit them.
+Create `backend/.env` locally and provide the variables listed below. Keep the file private and untracked.
 
 ```powershell
 Set-Location .\backend
 npm.cmd ci
-if (-not (Test-Path .env)) { New-Item -ItemType File .env | Out-Null }
 notepad .env
 npm.cmd run dev
 ```
 
-Backend environment variables read by the source:
-
-| Variable | Required | Behavior |
+| Backend variable | Required | Default/meaning |
 | --- | --- | --- |
-| `DB_USER` | Yes | MySQL user used by the connection pool. |
-| `DB_PASSWORD` | Yes | Password for that MySQL user. |
-| `DB_NAME` | Yes | Database name; use `flowboard_db` for the schema above. |
-| `JWT_SECRET` | Yes | Secret used to sign and verify JWTs. |
-| `DB_HOST` | No | Defaults to `localhost`. |
-| `DB_PORT` | No | Defaults to `3306`. |
-| `PORT` | No | API port; defaults to `5000`. |
-| `JWT_EXPIRES_IN` | No | JWT lifetime; defaults to `1h`. |
+| `DB_USER`, `DB_PASSWORD`, `DB_NAME` | Yes | MySQL connection credentials and database |
+| `JWT_SECRET` | Yes | JWT signing key |
+| `DB_HOST` | No | `localhost` |
+| `DB_PORT` | No | `3306` |
+| `PORT` | No | `5000` |
+| `JWT_EXPIRES_IN` | No | `1h` |
 
-For a local configuration, the file has this shape (replace placeholders; do not use these placeholder values as credentials):
+The backend checks the MySQL connection before listening. Health endpoint: `GET http://localhost:5000/api/health`.
 
-```dotenv
-PORT=5000
-DB_HOST=localhost
-DB_PORT=3306
-DB_USER=your_mysql_user
-DB_PASSWORD=your_local_mysql_password
-DB_NAME=flowboard_db
-JWT_SECRET=replace_with_a_long_random_secret
-JWT_EXPIRES_IN=1h
-```
+### 3. Run the frontend
 
-The backend loads `.env` from its working directory via `dotenv/config`. The server checks its MySQL connection before listening. The API health check is `GET http://localhost:5000/api/health`.
-
-### 3. Install and start the frontend
-
-In a second PowerShell window:
+In another PowerShell window:
 
 ```powershell
-Set-Location C:\Users\GOD\flowboard-project-management\frontend
+Set-Location .\frontend
 npm.cmd ci
 npm.cmd start
 ```
 
-The Angular development server uses `http://localhost:4200` by default. The frontend API base URL is currently configured in source as `http://localhost:5000/api`; there is no frontend environment-variable override in the current configuration.
+Open `http://localhost:4200`. The development environment points to the local Express API at `http://localhost:5000/api`.
 
-Register a user through the application, then sign in. The backend does not include seed-user creation in the setup scripts.
+Firebase authentication in the Angular client uses Firebase ID tokens, which the unchanged Express API does not validate. Use the combined local Wrangler flow in the Cloudflare section below for authenticated Angular development; the Express API remains available for its existing clients and local/MySQL verification.
 
-## Authentication and authorization
+## Docker setup (local deployment/testing)
 
-- Registration and login return a user and JWT in the API response envelope.
-- The frontend stores the token in `sessionStorage` under `flowboard_access_token`, attaches it as a Bearer token to API requests, and validates a stored session through `GET /api/auth/me` on application startup.
-- The backend hashes passwords with bcrypt and validates JWTs through authentication middleware.
-- Project operations and related task, comment, activity, and membership services are scoped to the authenticated project owner. Project member management is owner-only.
-- Task assignment accepts the project owner or an existing project member. Removing a member clears their task assignments.
-- Comment edit and delete operations are restricted to the comment author, in addition to the backend's project authorization checks.
-- Project membership creation accepts an existing `user_id`. There is no user-directory search or email invitation endpoint, so users must obtain a valid FlowBoard user ID separately.
+Copy `.env.example` to `.env` and replace every placeholder with strong, unique values. Keep `.env` private. `API_BASE_URL=/api` makes the browser use the same-origin Nginx proxy.
 
-## API endpoints
+```powershell
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+notepad .env
+docker compose up --build -d
+```
 
-Base URL for local development: `http://localhost:5000/api`. Unless noted, endpoints below require a Bearer JWT. Error responses generally use `{ "success": false, "message": "..." }`.
+Open `http://localhost:8081`. The unprivileged Nginx container listens on 8080; Compose binds it to host loopback port 8081. Nginx serves Angular, proxies `/api/` to Express, and applies the Angular SPA fallback. Backend and MySQL ports are not published. MySQL persists in the named `mysql_data` volume; the initialization script runs only when MySQL initializes an empty data directory.
 
-| Method | Path | Purpose / request data |
+Safe lifecycle commands:
+
+```powershell
+docker compose stop
+docker compose start
+docker compose down
+```
+
+`docker compose down -v` deletes the named database volume and its data. Do not run it when you need to preserve the database. Docker image/runtime verification is not part of this Cloudflare preflight and remains pending.
+
+## Cloudflare architecture and configuration
+
+`frontend/wrangler.jsonc` is the combined Angular + Worker deployment target. Use it for the combined local Wrangler workflow and Cloudflare deployment; `worker-api/wrangler.jsonc` is an API-only Worker configuration for Worker testing, not the combined application target:
+
+- `main` points to `../worker-api/src/index.ts`.
+- `assets.directory` points to Angular's `dist/flowboard/browser` output, with SPA fallback enabled.
+- `/api` and `/api/*` run through the Worker; other paths are served as static assets.
+- `ASSETS` is the static asset binding and `DB` is the D1 binding expected by `worker-api/src/env.ts`.
+- Angular production API base URL is `/api`; no cross-origin API request or CORS setup is needed for this deployment.
+
+The combined configuration's `FIREBASE_PROJECT_ID` is a non-secret Worker variable and must match the Firebase Web App project ID. The Worker needs the `DB` D1 binding, the combined deployment also needs the `ASSETS` binding, and no Firebase service-account secret is required. The Worker verifies Firebase ID tokens using Google's public signing certificates.
+
+### D1 schema and migrations
+
+`database/schema.d1.sql` defines the six application tables: `users`, `projects`, `tasks`, `project_members`, `task_comments`, and `activity_logs`, with indexes and foreign-key relationships. For a brand-new D1 database, apply this base schema first, then apply `worker-api/migrations/0001_firebase_auth.sql` to add Firebase UID mapping while preserving numeric user IDs and existing hashes. The base schema is a bootstrap file, not part of the configured migrations directory.
+
+For a brand-new **local** Wrangler D1 database, run these commands from `frontend/`. Both database commands explicitly use `--local` and affect only Wrangler's local emulator:
+
+```powershell
+Set-Location .\frontend
+npx.cmd wrangler d1 execute flowboard-db --config .\wrangler.jsonc --local --file ..\database\schema.d1.sql
+npx.cmd wrangler d1 migrations apply flowboard-db --config .\wrangler.jsonc --local
+npm.cmd run build
+npx.cmd wrangler dev --config .\wrangler.jsonc --local
+```
+
+These commands run the Angular production bundle and API through local Wrangler on one origin. The schema command initializes the local database; the migration command applies the Firebase migration locally. Local migration status says nothing about production D1. Do not replace `--local` with `--remote` during local development. Express/MySQL code and data remain untouched.
+
+For a **new remote production D1 database**, first confirm the target database is empty and apply the base schema, then apply the migration. For an existing production database, verify that its base tables are present and review the migration state before applying only pending migrations. These `--remote` commands modify Cloudflare D1 and must be run as a separately reviewed production operation, not as part of local setup:
+
+```powershell
+Set-Location .\frontend
+npx.cmd wrangler d1 execute flowboard-db --config .\wrangler.jsonc --remote --file ..\database\schema.d1.sql
+npx.cmd wrangler d1 migrations apply flowboard-db --config .\wrangler.jsonc --remote
+```
+
+Do not run the base-schema command against a database containing data. Back up and confirm the target before any remote migration. A local `--local` migration never applies the production migration.
+
+### Cloudflare variables and secret
+
+| Binding/variable | Type | Purpose |
 | --- | --- | --- |
-| `GET` | `/health` | Public API health check. |
-| `POST` | `/auth/register` | Public. Body: `{ name, email, password }`. |
-| `POST` | `/auth/login` | Public. Body: `{ email, password }`. |
-| `GET` | `/auth/me` | Current authenticated user. |
-| `GET` | `/dashboard/stats` | Dashboard counters: `totalProjects`, `totalTasks`, `todoTasks`, `inProgressTasks`, `completedTasks`, `overdueTasks`. |
-| `GET` | `/projects` | List projects owned by the authenticated user. |
-| `POST` | `/projects` | Create project. Body uses `name` and optional `description`. |
-| `GET` | `/projects/:id` | Retrieve one owned project. |
-| `PUT` | `/projects/:id` | Update project `name` and/or `description`. |
-| `DELETE` | `/projects/:id` | Delete an owned project. |
-| `GET` | `/projects/:id/members` | List project members. |
-| `POST` | `/projects/:id/members` | Add an existing user. Body: `{ user_id }`. |
-| `DELETE` | `/projects/:id/members/:userId` | Remove a project member. |
-| `GET` | `/projects/:id/tasks/:taskId/comments` | List task comments. |
-| `POST` | `/projects/:id/tasks/:taskId/comments` | Add comment. Body: `{ content }`. |
-| `PUT` | `/projects/:id/tasks/:taskId/comments/:commentId` | Edit comment. Body: `{ content }`. |
-| `DELETE` | `/projects/:id/tasks/:taskId/comments/:commentId` | Delete comment. |
-| `GET` | `/projects/:id/activity` | Retrieve project activity events. |
-| `GET` | `/projects/:projectId/tasks` | List project tasks. Supports `search`, `status`, `priority`, `assigned_to`, `sortBy`, `sortOrder`, `page`, and `limit`. |
-| `POST` | `/projects/:projectId/tasks` | Create task with supported title, description, priority, assignee, due date, and optional position fields. Status defaults to `todo`. |
-| `GET` | `/tasks/:id` | Retrieve an individual task. |
-| `PUT` | `/tasks/:id` | Update supported task fields, including status and `assigned_to` (nullable). |
-| `DELETE` | `/tasks/:id` | Delete an individual task. |
+| `DB` | D1 binding | Existing FlowBoard D1 database |
+| `ASSETS` | Worker assets binding | Angular browser build |
+| `FIREBASE_PROJECT_ID` | Required public Worker variable | Firebase token audience/issuer; must match the Angular Firebase project ID |
 
-Task list status values are `todo`, `in_progress`, and `done`; priority values are `low`, `medium`, and `high`. Sort fields accepted by the list route are `created_at`, `due_date`, `priority`, and `title`, with `ASC` or `DESC` order. Pagination defaults to page 1 and limit 10; the backend allows limits up to 100. Successful endpoint data is wrapped in the standard envelope, with resource-specific shapes such as `{ data: { projects } }`, `{ data: { tasks, pagination } }`, `{ data: { comments } }`, and `{ data: { members } }` where applicable.
+Firebase Web App configuration is already set in the current Angular development and production environment files. To use a different project, configure the selected Angular environment and set the matching non-secret `FIREBASE_PROJECT_ID` in the active Worker Wrangler configuration. Do not include service-account credentials. Existing Express JWT settings in its `.env` are separate and are not used by the Worker.
 
-## Database entities
+### Cloudflare build and deployment commands
 
-`database/schema.sql` defines these tables:
-
-- **`users`**: account name, unique email, password hash, and timestamps.
-- **`projects`**: project name and description, owner foreign key, and timestamps.
-- **`tasks`**: project foreign key, title/description, status, priority, optional assignee and due date, position, and timestamps.
-- **`project_members`**: project/user membership, unique per pair, with `admin` or `member` role and join time.
-- **`task_comments`**: task/user foreign keys, comment content, and timestamps.
-- **`activity_logs`**: project and optional task/user references, action type, JSON details, and creation time.
-
-The schema uses foreign-key delete rules, including cascading project/task data deletion and setting deleted task assignees to `NULL`.
-
-## Testing and builds
-
-Run frontend commands from `frontend/`:
+From `frontend/`:
 
 ```powershell
+npm.cmd run build
+npx.cmd wrangler deploy --dry-run --config .\wrangler.jsonc
+```
+
+The combined deployment command targets `frontend/wrangler.jsonc`; run it from `frontend/` after the production build, D1 schema/migration review, and deployment approval:
+
+```powershell
+npx.cmd wrangler deploy --config .\wrangler.jsonc
+```
+
+No deployment has occurred.
+
+## API overview
+
+Express keeps its existing `/api/auth/register` and `/api/auth/login` routes. The Firebase Worker uses Firebase client registration/sign-in followed by the Worker routes below. Protected Worker routes require a verified Firebase ID token as a Bearer token.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/health` | Public health check |
+| `POST` | `/auth/provision` | Create/link the D1 profile after verified Firebase authentication |
+| `GET` | `/auth/me` | Read the existing Firebase UID-mapped numeric D1 profile |
+| `GET` | `/dashboard/stats` | Dashboard counters |
+| `GET`, `POST` | `/projects` | List/create projects |
+| `GET`, `PUT`, `DELETE` | `/projects/:id` | Read/update/delete project |
+| `GET`, `POST` | `/projects/:id/members` | List/add members by existing `user_id` |
+| `DELETE` | `/projects/:id/members/:userId` | Remove member |
+| `GET`, `POST` | `/projects/:id/tasks/:taskId/comments` | List/add comments |
+| `PUT`, `DELETE` | `/projects/:id/tasks/:taskId/comments/:commentId` | Edit/delete own comment |
+| `GET` | `/projects/:id/activity` | Read project activity |
+| `GET`, `POST` | `/projects/:projectId/tasks` | List/create tasks; list supports search, filters, sort, pagination |
+| `GET`, `PUT`, `DELETE` | `/tasks/:id` | Read/update/delete task |
+
+Responses use `{ success, message?, data? }`. Project operations and related resources are owner-scoped. Task statuses are `todo`, `in_progress`, `done`; priorities are `low`, `medium`, `high`.
+
+## Tests, builds, and preflight
+
+Frontend (Angular production build and unit tests):
+
+```powershell
+Set-Location .\frontend
+npm.cmd run build
 npm.cmd test -- --watch=false
-npm.cmd run build
+npx.cmd wrangler deploy --dry-run --config .\wrangler.jsonc
 ```
 
-Run backend type checking/build commands from `backend/`:
+Worker API (local D1 test emulator and TypeScript):
 
 ```powershell
+Set-Location .\worker-api
+npm.cmd test
 npm.cmd run typecheck
-npm.cmd run build
 ```
 
-The frontend test runner is configured through Angular CLI and Vitest. The backend package currently defines typecheck/build scripts but no test script.
+The latest checks before this Firebase integration are historical and do not verify the current authentication changes. Re-run the commands above after configuring a Firebase test project. The Worker test suite uses an isolated local D1 test database and synthetic RS256 fixtures; it does not require Firebase secrets or remote D1.
 
-## Current limitations
+## Security and known limitations
 
-- No production deployment configuration or hosted service URLs are included.
-- Project members can be added only when the operator already knows their numeric FlowBoard user ID; user search and email invitations are not implemented.
-- Task management currently uses a task list and forms. A Kanban board and drag-and-drop task reordering are not implemented in the frontend.
-- The frontend API base URL is fixed to the local backend URL in source configuration.
-- The checked-in SQL schema is a dump containing table drops; it is for initial setup/reset and is not a non-destructive migration system.
+- Local/Docker Express credentials belong in ignored `.env`. Firebase API web config and project ID are public identifiers, not service-account credentials. No Firebase service-account private key is needed or included.
+- MySQL and D1 accounts are separate. Existing MySQL users/password hashes are not migrated.
+- Project members can be added only by an existing numeric user ID; there is no user search or invitation flow.
+- Firebase ID-token signature and standard claims are validated by the Worker; D1 authorization continues to use numeric user IDs. Offline token verification does not immediately detect revocation; the short Firebase ID-token lifetime bounds the exposure.
+- The default Angular `npm start` and Docker frontend use Express and are not compatible with Firebase ID tokens until an approved Express verification bridge is designed. For Firebase authentication, use the combined local Wrangler workflow.
+- Cloudflare deployment, Firebase project configuration, production URL, and live browser/API verification are still pending. No public deployment is claimed.
+
+## Public application URL
+
+**Not deployed — URL pending successful deployment and verification.**

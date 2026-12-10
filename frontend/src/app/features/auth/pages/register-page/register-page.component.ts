@@ -20,6 +20,7 @@ export class RegisterPageComponent {
   readonly submitting = signal(false);
   readonly showPassword = signal(false);
   readonly errorMessage = signal('');
+  readonly successMessage = signal('');
   readonly form = this.formBuilder.nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(100)]],
     email: ['', [Validators.required, Validators.email, Validators.maxLength(150)]],
@@ -32,12 +33,15 @@ export class RegisterPageComponent {
 
   submit(): void {
     this.errorMessage.set('');
+    this.successMessage.set('');
     if (this.form.invalid) { this.form.markAllAsTouched(); return; }
     this.submitting.set(true);
     this.auth.register(this.form.getRawValue()).subscribe({
       next: () => void this.router.navigateByUrl('/'),
       error: (error: unknown) => {
-        this.errorMessage.set(this.getErrorMessage(error));
+        const message = this.getErrorMessage(error);
+        if (message.startsWith('Your account was created.')) this.successMessage.set(message);
+        else this.errorMessage.set(message);
         this.submitting.set(false);
       },
       complete: () => this.submitting.set(false),
@@ -49,7 +53,7 @@ export class RegisterPageComponent {
       const apiMessage = error.error && typeof error.error === 'object' && 'message' in error.error
         ? String(error.error.message)
         : '';
-      if (error.status === 409) return 'An account already exists for this email. Try signing in instead.';
+      if (error.status === 409) return 'Your Firebase account was created, but its FlowBoard profile could not be linked. Please contact support.';
       if (error.status === 0) return 'Unable to reach FlowBoard. Check your connection and try again.';
       return apiMessage || 'We could not create your account. Please try again.';
     }

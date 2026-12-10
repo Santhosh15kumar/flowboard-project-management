@@ -53,7 +53,7 @@ export class LoginPageComponent {
       const apiMessage = error.error && typeof error.error === 'object' && 'message' in error.error
         ? String(error.error.message)
         : '';
-      if (error.status === 401) return 'That email and password combination did not match.';
+      if (error.status === 401) return 'Your sign-in succeeded, but FlowBoard could not verify your application profile. Please retry.';
       if (error.status === 0) return 'Unable to reach FlowBoard. Check your connection and try again.';
       return apiMessage || 'We could not sign you in. Please try again.';
     }

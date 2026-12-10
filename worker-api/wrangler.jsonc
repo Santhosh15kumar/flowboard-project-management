@@ -1,0 +1,18 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "flowboard-api-worker",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-10",
+  "workers_dev": true,
+  "vars": {
+    "FIREBASE_PROJECT_ID": "flowboard-project-f4258"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "flowboard-db",
+      "database_id": "812c28c0-f282-4c95-b720-9d9e57e65986",
+      "migrations_dir": "./migrations"
+    }
+  ]
+}

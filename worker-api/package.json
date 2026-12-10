@@ -1,0 +1,21 @@
+{
+  "name": "flowboard-cloudflare-api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "jose": "^6.1.3"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261207.1",
+    "@cloudflare/vitest-plugin": "^1.4.0",
+    "typescript": "^6.0.2",
+    "vitest": "^5.0.0",
+    "wrangler": "^4.172.1"
+  }
+}
