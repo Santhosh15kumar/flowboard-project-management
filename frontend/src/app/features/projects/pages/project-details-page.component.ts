@@ -4,7 +4,7 @@ import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal }
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { debounceTime, distinctUntilChanged, finalize } from 'rxjs';
+import { debounceTime, distinctUntilChanged, finalize, map } from 'rxjs';
 import { AuthService } from '../../../core/auth/auth.service';
 import { AddProjectMemberRequest, ProjectMember } from '../../../shared/models/project-member.model';
 import { Project } from '../../../shared/models/project.model';
@@ -42,6 +42,8 @@ export class ProjectDetailsPageComponent implements OnInit {
   private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
   private taskRequestId = 0;
+  private projectRequestId = 0;
+  private membersRequestId = 0;
   private projectIdValue: number | null = null;
 
   readonly project = signal<Project | null>(null);
@@ -116,34 +118,83 @@ export class ProjectDetailsPageComponent implements OnInit {
   readonly deleting = signal(false);
 
   ngOnInit(): void {
-    const rawId = this.route.snapshot.paramMap.get('projectId');
-    const id = rawId === null ? NaN : Number(rawId);
-    if (!Number.isSafeInteger(id) || id <= 0) {
+    this.searchControl.valueChanges
+      .pipe(debounceTime(250), distinctUntilChanged(), takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.reloadFromFirstPage());
+    this.route.paramMap
+      .pipe(
+        map((params) => {
+          const rawId = params.get('projectId');
+          const id = rawId === null ? NaN : Number(rawId);
+          return Number.isSafeInteger(id) && id > 0 ? id : null;
+        }),
+        distinctUntilChanged(),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((id) => this.openProject(id));
+  }
+
+  private openProject(id: number | null): void {
+    this.projectIdValue = id;
+    this.projectRequestId++;
+    this.taskRequestId++;
+    this.membersRequestId++;
+    this.project.set(null);
+    this.tasks.set([]);
+    this.pagination.set(null);
+    this.members.set([]);
+    this.tasksLoading.set(false);
+    this.membersLoading.set(false);
+    this.tasksError.set('');
+    this.membersError.set('');
+    this.projectError.set('');
+    this.projectNotFound.set(false);
+    this.activeCommentsTaskId.set(null);
+    this.searchControl.setValue('', { emitEvent: false });
+    this.statusFilter.set('');
+    this.priorityFilter.set('');
+    this.assigneeFilter.set('');
+    this.sortBy.set('position');
+    this.sortOrder.set('ASC');
+    this.page.set(1);
+    this.pageSize.set(10);
+    this.taskDialogOpen.set(false);
+    this.taskDialogLoading.set(false);
+    this.editingTask.set(null);
+    this.editingTaskId.set(null);
+    this.deleteTarget.set(null);
+    this.deleteError.set('');
+    this.addMemberError.set('');
+    this.removeMemberError.set('');
+    this.memberSuccess.set('');
+    this.projectLoading.set(id !== null);
+
+    if (id === null) {
       this.projectLoading.set(false);
       this.projectNotFound.set(true);
       return;
     }
-
-    this.projectIdValue = id;
-    this.searchControl.valueChanges
-      .pipe(debounceTime(250), distinctUntilChanged(), takeUntilDestroyed(this.destroyRef))
-      .subscribe(() => this.reloadFromFirstPage());
     this.loadProject();
   }
 
   loadProject(): void {
     const id = this.projectIdValue;
     if (id === null) return;
+    const requestId = ++this.projectRequestId;
     this.projectLoading.set(true);
     this.projectError.set('');
     this.projectNotFound.set(false);
-    this.projectService.getById(id).pipe(finalize(() => this.projectLoading.set(false))).subscribe({
+    this.projectService.getById(id).pipe(finalize(() => {
+      if (requestId === this.projectRequestId) this.projectLoading.set(false);
+    })).subscribe({
       next: (project) => {
+        if (requestId !== this.projectRequestId || id !== this.projectIdValue) return;
         this.project.set(project);
         this.loadTasks();
         if (this.isProjectOwner()) this.loadMembers();
       },
       error: (error: unknown) => {
+        if (requestId !== this.projectRequestId || id !== this.projectIdValue) return;
         if (this.handleUnauthorized(error)) return;
         if (error instanceof HttpErrorResponse && error.status === 404) {
           this.projectNotFound.set(true);
@@ -203,11 +254,17 @@ export class ProjectDetailsPageComponent implements OnInit {
   loadMembers(): void {
     const projectId = this.projectIdValue;
     if (projectId === null || !this.isProjectOwner()) return;
+    const requestId = ++this.membersRequestId;
     this.membersLoading.set(true);
     this.membersError.set('');
-    this.projectMemberService.getForProject(projectId).pipe(finalize(() => this.membersLoading.set(false))).subscribe({
-      next: (members) => this.members.set(members),
+    this.projectMemberService.getForProject(projectId).pipe(finalize(() => {
+      if (requestId === this.membersRequestId) this.membersLoading.set(false);
+    })).subscribe({
+      next: (members) => {
+        if (requestId === this.membersRequestId && projectId === this.projectIdValue) this.members.set(members);
+      },
       error: (error: unknown) => {
+        if (requestId !== this.membersRequestId || projectId !== this.projectIdValue) return;
         if (this.handleUnauthorized(error)) return;
         this.membersError.set(this.getErrorMessage(error, 'Project assignee names are unavailable.'));
       },

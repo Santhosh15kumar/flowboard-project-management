@@ -17,12 +17,8 @@ app.use(cors());
 // Parse incoming JSON requests
 app.use(express.json());
 
-app.use("/api/auth", authRoutes);
-app.use("/api/projects", projectRoutes);
-app.use("/api", taskRoutes);
-app.use("/api/dashboard", dashboardRoutes);
-
-// Health-check endpoint
+// Public health-check endpoint.
+// Register it before protected API routes so Docker can access it without a JWT.
 app.get("/api/health", (_req, res) => {
   res.status(200).json({
     success: true,
@@ -30,5 +26,11 @@ app.get("/api/health", (_req, res) => {
     timestamp: new Date().toISOString(),
   });
 });
+
+// API routes
+app.use("/api/auth", authRoutes);
+app.use("/api/projects", projectRoutes);
+app.use("/api", taskRoutes);
+app.use("/api/dashboard", dashboardRoutes);
 
 export default app;

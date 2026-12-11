@@ -8,14 +8,31 @@
     <div class="status-icon" aria-hidden="true">
       <svg viewBox="0 0 24 24" fill="none"><path d="M12 8v4m0 4h.01M10.3 3.8 2.9 17a2 2 0 0 0 1.8 3h14.6a2 2 0 0 0 1.8-3L13.7 3.8a2 2 0 0 0-3.4 0Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
     </div>
-    <p class="eyebrow">SESSION CHECK</p>
-    <h1 id="recovery-title">We couldn't verify your session</h1>
-    <p class="description">FlowBoard may be temporarily unavailable, or your network connection may have changed. Your session remains stored while we try again.</p>
+    <p class="eyebrow">{{ recoveryReason() === 'emailVerification' ? 'EMAIL VERIFICATION' : 'SESSION CHECK' }}</p>
+    <h1 id="recovery-title">{{ recoveryReason() === 'emailVerification' ? 'Verify your email to continue' : "We couldn't verify your session" }}</h1>
+    @if (recoveryReason() === 'emailVerification') {
+      <p class="description">We sent a verification link to <strong>{{ verificationEmail() || 'your email address' }}</strong>. Verify it, then continue to finish signing in.</p>
+    } @else {
+      <p class="description">FlowBoard may be temporarily unavailable, or your network connection may have changed. Your session remains stored while we try again.</p>
+    }
 
     @if (errorMessage()) {
       <p class="error-message" role="alert">{{ errorMessage() }}</p>
     }
 
+    @if (recoveryReason() === 'emailVerification') {
+      @if (verificationSuccess()) { <p class="success-message" role="status" aria-live="polite">{{ verificationSuccess() }}</p> }
+      @if (verificationError()) { <p class="error-message" role="alert">{{ verificationError() }}</p> }
+      <div class="actions">
+        <button class="primary-button" type="button" (click)="continueAfterVerification()" [disabled]="continuingAfterVerification() || resendingVerification()" [attr.aria-busy]="continuingAfterVerification()">
+          @if (continuingAfterVerification()) { <span class="spinner" aria-hidden="true"></span><span>Checking verification…</span> } @else { <span>I've verified — continue</span> }
+        </button>
+        <button class="secondary-button" type="button" (click)="resendVerificationEmail()" [disabled]="resendingVerification() || continuingAfterVerification()" [attr.aria-busy]="resendingVerification()">
+          @if (resendingVerification()) { <span>Sending email…</span> } @else { <span>Resend verification email</span> }
+        </button>
+        <button class="secondary-button" type="button" (click)="signOut()">Sign out</button>
+      </div>
+    } @else {
     <div class="actions">
       <button class="primary-button" type="button" (click)="retry()" [disabled]="retrying()" [attr.aria-busy]="retrying()">
         @if (retrying()) {
@@ -27,6 +44,7 @@
       </button>
       <button class="secondary-button" type="button" (click)="signOut()">Sign out</button>
     </div>
+    }
     <p class="privacy-note">Your account stays protected while we reconnect.</p>
   </section>
 </main>

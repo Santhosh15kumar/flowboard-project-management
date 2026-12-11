@@ -17,7 +17,7 @@ export class UserProvisionConflictError extends Error {
 
 export class VerifiedEmailRequiredError extends Error {
   constructor() {
-    super('Verify your Firebase email address before creating or linking a FlowBoard profile');
+    super('Verify your email address to continue using FlowBoard.');
     this.name = 'VerifiedEmailRequiredError';
   }
 }

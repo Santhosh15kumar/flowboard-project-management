@@ -8,6 +8,7 @@ import { FirebaseAuthClient } from './firebase-auth.client';
 import {
   ApiEnvelope,
   AuthCredentials,
+  AuthRecoveryReason,
   AuthSessionResponse,
   AuthStatus,
   AuthUser,
@@ -17,6 +18,7 @@ import {
 const SESSION_VALIDATION_TIMEOUT_MS = 10_000;
 const SESSION_RECOVERY_MESSAGE =
   'We could not verify your session right now. FlowBoard may be temporarily unavailable. Retry or sign out.';
+const EMAIL_VERIFICATION_REQUIRED_CODE = 'EMAIL_VERIFICATION_REQUIRED';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService implements OnDestroy {
@@ -27,6 +29,8 @@ export class AuthService implements OnDestroy {
   private readonly userState = signal<AuthUser | null>(null);
   private readonly statusState = signal<AuthStatus>('checking');
   private readonly recoveryErrorState = signal<string | null>(null);
+  private readonly recoveryReasonState = signal<AuthRecoveryReason>('session');
+  private readonly verificationEmailState = signal<string | null>(null);
   private readonly restoringState = signal(false);
   private currentFirebaseUser: User | null = null;
   private authStateResolved = false;
@@ -39,6 +43,8 @@ export class AuthService implements OnDestroy {
   readonly user = this.userState.asReadonly();
   readonly status = this.statusState.asReadonly();
   readonly recoveryError = this.recoveryErrorState.asReadonly();
+  readonly recoveryReason = this.recoveryReasonState.asReadonly();
+  readonly verificationEmail = this.verificationEmailState.asReadonly();
   readonly restoringSession = this.restoringState.asReadonly();
   readonly isAuthenticated = computed(() => this.statusState() === 'authenticated');
 
@@ -52,7 +58,7 @@ export class AuthService implements OnDestroy {
     );
   }
 
-  register(request: RegisterRequest): Observable<AuthUser> {
+  register(request: RegisterRequest): Observable<void> {
     return defer(() => from(this.registerWithFirebase(request))).pipe(
       catchError((error: unknown) => throwError(() => this.toFriendlyError(error, 'registration'))),
     );
@@ -64,6 +70,33 @@ export class AuthService implements OnDestroy {
     return from(this.loadWorkerProfile(firebaseUser));
   }
 
+  resendVerificationEmail(): Observable<void> {
+    return defer(() => {
+      const firebaseUser = this.firebase.currentUser ?? this.currentFirebaseUser;
+      if (!firebaseUser) {
+        this.logout();
+        return throwError(() => new Error('Your sign-in session expired. Sign in again to request a verification email.'));
+      }
+      return from(this.firebase.sendVerificationEmail(firebaseUser));
+    }).pipe(
+      catchError((error: unknown) => throwError(() => this.toFriendlyError(error, 'verification'))),
+    );
+  }
+
+  retryEmailVerification(): Observable<AuthUser> {
+    return defer(() => {
+      const firebaseUser = this.firebase.currentUser ?? this.currentFirebaseUser;
+      if (!firebaseUser) {
+        this.logout();
+        return throwError(() => new Error('Your sign-in session expired. Sign in again to continue.'));
+      }
+      this.statusState.set('checking');
+      return from(this.loadWorkerProfile(firebaseUser));
+    }).pipe(
+      catchError((error: unknown) => throwError(() => this.toFriendlyError(error, 'login'))),
+    );
+  }
+
   getIdToken(forceRefresh = false): Promise<string | null> {
     return this.firebase.getIdToken(forceRefresh);
   }
@@ -73,6 +106,7 @@ export class AuthService implements OnDestroy {
 
     this.restoringState.set(true);
     this.recoveryErrorState.set(null);
+    this.verificationEmailState.set(null);
     const requestRevision = this.sessionRevision;
 
     const restoration = this.restoreFirebaseSession()
@@ -95,6 +129,8 @@ export class AuthService implements OnDestroy {
     this.userState.set(null);
     this.statusState.set('anonymous');
     this.recoveryErrorState.set(null);
+    this.recoveryReasonState.set('session');
+    this.verificationEmailState.set(null);
     void this.firebase.logout().catch(() => undefined);
     void this.router.navigateByUrl('/login');
   }
@@ -108,6 +144,8 @@ export class AuthService implements OnDestroy {
       this.userState.set(null);
       this.statusState.set('anonymous');
       this.recoveryErrorState.set(null);
+      this.recoveryReasonState.set('session');
+      this.verificationEmailState.set(null);
       return;
     }
 
@@ -164,7 +202,7 @@ export class AuthService implements OnDestroy {
     return this.loadWorkerProfile(firebaseUser);
   }
 
-  private async registerWithFirebase(request: RegisterRequest): Promise<AuthUser> {
+  private async registerWithFirebase(request: RegisterRequest): Promise<void> {
     this.statusState.set('checking');
     this.recoveryErrorState.set(null);
     const firebaseUser = await this.firebase.register(
@@ -173,13 +211,20 @@ export class AuthService implements OnDestroy {
       request.name.trim(),
     );
     this.acceptFirebaseUser(firebaseUser);
-    await this.firebase.sendVerificationEmail(firebaseUser);
+    try {
+      await this.firebase.sendVerificationEmail(firebaseUser);
+    } catch {
+      throw new Error(
+        'Your account was created, but we could not send the verification email. Please sign in to request another email.',
+      );
+    }
     await this.firebase.logout();
     this.sessionRevision += 1;
     this.currentFirebaseUser = null;
     this.userState.set(null);
     this.statusState.set('anonymous');
-    throw new Error('Your account was created. Verify your email using the link we sent, then sign in to finish setting up FlowBoard.');
+    this.recoveryReasonState.set('session');
+    this.verificationEmailState.set(null);
   }
 
   private acceptFirebaseUser(firebaseUser: User): void {
@@ -199,6 +244,8 @@ export class AuthService implements OnDestroy {
     this.currentFirebaseUser = firebaseUser;
     this.userState.set(null);
     this.recoveryErrorState.set(null);
+    this.recoveryReasonState.set('session');
+    this.verificationEmailState.set(null);
 
     if (!firebaseUser) {
       this.statusState.set('anonymous');
@@ -239,6 +286,8 @@ export class AuthService implements OnDestroy {
       this.userState.set(user);
       this.statusState.set('authenticated');
       this.recoveryErrorState.set(null);
+      this.recoveryReasonState.set('session');
+      this.verificationEmailState.set(null);
       return user;
     }).catch((error: unknown) => {
       if (requestRevision === this.sessionRevision && this.firebase.currentUser?.uid === firebaseUser.uid) {
@@ -256,14 +305,25 @@ export class AuthService implements OnDestroy {
   private setRecoveryState(error: unknown): void {
     this.userState.set(null);
     this.statusState.set('recovery');
-    this.recoveryErrorState.set(
-      error instanceof HttpErrorResponse && error.status === 0
+    const emailVerificationRequired = this.isEmailVerificationError(error);
+    this.recoveryReasonState.set(emailVerificationRequired ? 'emailVerification' : 'session');
+    this.verificationEmailState.set(emailVerificationRequired
+      ? (this.firebase.currentUser ?? this.currentFirebaseUser)?.email ?? null
+      : null);
+    this.recoveryErrorState.set(emailVerificationRequired
+      ? 'Verify your email address using the link we sent. Then continue below.'
+      : error instanceof HttpErrorResponse && error.status === 0
         ? 'FlowBoard could not reach the API. Check your connection and retry.'
-        : SESSION_RECOVERY_MESSAGE,
-    );
+        : SESSION_RECOVERY_MESSAGE);
   }
 
-  private toFriendlyError(error: unknown, operation: 'login' | 'registration'): unknown {
+  private isEmailVerificationError(error: unknown): boolean {
+    return error instanceof HttpErrorResponse && error.status === 403 &&
+      typeof error.error === 'object' && error.error !== null &&
+      'code' in error.error && error.error.code === EMAIL_VERIFICATION_REQUIRED_CODE;
+  }
+
+  private toFriendlyError(error: unknown, operation: 'login' | 'registration' | 'verification'): unknown {
     if (error instanceof HttpErrorResponse) return error;
     if (error instanceof Error && !('code' in error)) return error;
 
@@ -280,11 +340,20 @@ export class AuthService implements OnDestroy {
       'auth/too-many-requests': 'Too many attempts. Please wait a little and try again.',
       'auth/network-request-failed': 'Unable to reach Firebase Authentication. Check your connection and retry.',
       'auth/operation-not-allowed': 'Email and password sign-in is not enabled for this Firebase project.',
+      'auth/user-token-expired': 'Your sign-in session expired. Sign in again to continue.',
+      'auth/id-token-expired': 'Your sign-in session expired. Sign in again to continue.',
+      'auth/invalid-user-token': 'Your sign-in session expired. Sign in again to continue.',
     };
+
+    if (['auth/user-token-expired', 'auth/id-token-expired', 'auth/invalid-user-token'].includes(code)) {
+      this.logout();
+    }
 
     return new Error(
       messageByCode[code]
-        ?? (operation === 'login'
+        ?? (operation === 'verification'
+          ? 'We could not send a verification email. Please try again.'
+          : operation === 'login'
           ? 'We could not sign you in. Please try again.'
           : 'We could not create your account. Please try again.'),
     );

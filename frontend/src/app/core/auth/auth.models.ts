@@ -16,6 +16,7 @@ export interface RegisterRequest extends AuthCredentials {
 export interface ApiEnvelope<T> {
   success: boolean;
   message?: string;
+  code?: string;
   data?: T;
 }
 
@@ -24,3 +25,5 @@ export interface AuthSessionResponse {
 }
 
 export type AuthStatus = 'checking' | 'authenticated' | 'anonymous' | 'recovery';
+
+export type AuthRecoveryReason = 'session' | 'emailVerification';

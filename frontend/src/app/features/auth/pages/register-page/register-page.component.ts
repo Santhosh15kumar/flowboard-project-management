@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { RouterLink } from '@angular/router';
 import { AuthLayoutComponent } from '../../components/auth-layout/auth-layout.component';
 import { AuthService } from '../../../../core/auth/auth.service';
 
@@ -15,12 +15,11 @@ import { AuthService } from '../../../../core/auth/auth.service';
 export class RegisterPageComponent {
   private readonly formBuilder = inject(FormBuilder);
   private readonly auth = inject(AuthService);
-  private readonly router = inject(Router);
-
   readonly submitting = signal(false);
   readonly showPassword = signal(false);
   readonly errorMessage = signal('');
   readonly successMessage = signal('');
+  readonly registrationComplete = signal(false);
   readonly form = this.formBuilder.nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(100)]],
     email: ['', [Validators.required, Validators.email, Validators.maxLength(150)]],
@@ -32,16 +31,19 @@ export class RegisterPageComponent {
   }
 
   submit(): void {
+    if (this.submitting() || this.registrationComplete()) return;
     this.errorMessage.set('');
     this.successMessage.set('');
     if (this.form.invalid) { this.form.markAllAsTouched(); return; }
     this.submitting.set(true);
     this.auth.register(this.form.getRawValue()).subscribe({
-      next: () => void this.router.navigateByUrl('/'),
+      next: () => {
+        this.form.controls.password.reset('');
+        this.successMessage.set('A verification email has been sent. Verify your email before signing in to FlowBoard.');
+        this.registrationComplete.set(true);
+      },
       error: (error: unknown) => {
-        const message = this.getErrorMessage(error);
-        if (message.startsWith('Your account was created.')) this.successMessage.set(message);
-        else this.errorMessage.set(message);
+        this.errorMessage.set(this.getErrorMessage(error));
         this.submitting.set(false);
       },
       complete: () => this.submitting.set(false),

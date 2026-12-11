@@ -1,6 +1,6 @@
 # FlowBoard Cloudflare Worker API
 
-This directory contains the TypeScript Worker implementation of FlowBoard's project management API. It uses D1 and preserves the Angular-facing route paths and response envelopes. The existing Express + MySQL backend remains the local/Docker API; this Worker does not migrate or share its users. Cloudflare deployment is configured but not deployed.
+This directory contains the TypeScript Worker implementation of FlowBoard's project management API. It uses D1 and preserves the Angular-facing route paths and response envelopes. The combined Angular + Worker application is deployed at [https://flowboard-frontend.vasanthamanisanthoshkumar15.workers.dev](https://flowboard-frontend.vasanthamanisanthoshkumar15.workers.dev). The existing Express + MySQL backend remains a separate local/Docker API; the two paths do not automatically migrate or share users.
 
 ## Technology and application overview
 
@@ -25,7 +25,7 @@ Protected endpoints require a verified Firebase ID token as a Bearer token. The 
 
 ## Architecture
 
-The combined Cloudflare deployment target is `../frontend/wrangler.jsonc`. Its Worker entry point is `../worker-api/src/index.ts`; it binds the Angular browser build as `ASSETS`, routes `/api` and `/api/*` through the Worker, and serves other paths from Angular static assets with SPA fallback. The D1 binding name is `DB`, matching `src/env.ts` and the repository queries. Same-origin requests need no CORS policy.
+The combined Cloudflare deployment target is `../frontend/wrangler.jsonc`. Its Worker entry point is `../worker-api/src/index.ts`; it binds the Angular browser build as `ASSETS`, routes `/api` and `/api/*` through the Worker, and serves other paths from Angular static assets with SPA fallback. The D1 binding name is `DB`, matching `src/env.ts` and the repository queries. Same-origin requests need no CORS policy. The production/demo architecture is Angular + this Worker API + D1 + Firebase Authentication.
 
 `worker-api/wrangler.jsonc` is for API-only Worker tests; it is not the combined Angular + Worker deployment target. The combined deployment uses `frontend/wrangler.jsonc`. Both configurations define the non-secret `FIREBASE_PROJECT_ID` and D1 binding; the combined config discovers `../worker-api/migrations`, while this API-only test config discovers `./migrations`.
 
@@ -113,12 +113,12 @@ The Compose frontend is bound to host loopback port 8081. Docker image/runtime v
 
 ## Deployment status and limitations
 
-- The combined Cloudflare Worker has not been deployed; no public application URL is available yet.
+- The combined Angular + Worker application is deployed at [https://flowboard-frontend.vasanthamanisanthoshkumar15.workers.dev](https://flowboard-frontend.vasanthamanisanthoshkumar15.workers.dev). This is the demo URL, not an uptime guarantee.
 - The current local Angular Firebase Web App configuration and Worker project ID are set. For another environment, configure the corresponding Angular Web App settings and matching Worker `FIREBASE_PROJECT_ID` without adding service-account credentials.
 - D1 and MySQL are separate. MySQL users/passwords are not migrated. Existing D1 users can be linked only after Firebase verifies their email; their password hashes are preserved but Worker login no longer uses them.
 - Angular's `npm start` and Docker Express/MySQL path still use the unchanged Express API and are not Firebase-token compatible; use combined Wrangler development for Firebase auth.
-- Cloudflare deployment and live browser verification have not occurred.
+- Docker remains a separate local Express/MySQL path and is not the deployed architecture. Docker image/runtime validation has not been performed.
 
 ## Public API/application URL
 
-**Not deployed — URL pending successful deployment and verification.**
+**Live application:** [https://flowboard-frontend.vasanthamanisanthoshkumar15.workers.dev](https://flowboard-frontend.vasanthamanisanthoshkumar15.workers.dev)

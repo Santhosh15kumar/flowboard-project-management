@@ -5,6 +5,22 @@
     <p class="subtitle">Pick up where your team left off.</p>
   </div>
 
+  @if (recoveryReason() === 'emailVerification') {
+    <section class="verification-panel" aria-labelledby="verification-title">
+      <p class="verification-kicker">EMAIL VERIFICATION</p>
+      <h3 id="verification-title">Verify your email to continue</h3>
+      <p class="verification-copy">We sent a verification link to <strong>{{ verificationEmail() || 'your email address' }}</strong>. Verify it, then continue to finish signing in.</p>
+      @if (verificationSuccess()) { <p class="verification-success" role="status" aria-live="polite">{{ verificationSuccess() }}</p> }
+      @if (verificationError()) { <p class="form-alert" role="alert">{{ verificationError() }}</p> }
+      <button class="submit-button" type="button" (click)="continueAfterVerification()" [disabled]="continuingAfterVerification() || resendingVerification()" [attr.aria-busy]="continuingAfterVerification()">
+        @if (continuingAfterVerification()) { <span class="spinner" aria-hidden="true"></span><span>Checking verification…</span> } @else { <span>I've verified — continue</span> }
+      </button>
+      <button class="verification-secondary" type="button" (click)="resendVerificationEmail()" [disabled]="resendingVerification() || continuingAfterVerification()" [attr.aria-busy]="resendingVerification()">
+        @if (resendingVerification()) { Sending email… } @else { Resend verification email }
+      </button>
+      <button class="verification-signout" type="button" (click)="signOutFromVerification()">Sign out</button>
+    </section>
+  } @else {
   @if (errorMessage()) {
     <div class="form-alert" role="alert"><span aria-hidden="true">!</span>{{ errorMessage() }}</div>
   }
@@ -32,4 +48,5 @@
     </button>
   </form>
   <p class="switch-copy">New to FlowBoard? <a routerLink="/register">Create an account</a></p>
+  }
 </app-auth-layout>

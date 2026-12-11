@@ -72,7 +72,9 @@ describe('Firebase Worker authentication and profile provisioning', () => {
     await database.prepare('INSERT INTO users (id, name, email, password_hash) VALUES (73, ?, ?, ?)')
       .bind('Legacy User', 'person@example.test', 'preserved-pbkdf-hash').run();
     const unverified = await firebaseToken({ email_verified: false });
-    expect((await request('/api/auth/provision', 'POST', {}, unverified)).status).toBe(403);
+    const rejectedLink = await request('/api/auth/provision', 'POST', {}, unverified);
+    expect(rejectedLink.status).toBe(403);
+    expect(await payload(rejectedLink)).toMatchObject({ code: 'EMAIL_VERIFICATION_REQUIRED' });
     const untouched = await database.prepare('SELECT id, password_hash, firebase_uid FROM users WHERE id = 73')
       .first<Record<string, unknown>>();
     expect(untouched).toEqual({ id: 73, password_hash: 'preserved-pbkdf-hash', firebase_uid: null });
@@ -83,6 +85,37 @@ describe('Firebase Worker authentication and profile provisioning', () => {
     const result = await database.prepare('SELECT id, password_hash, firebase_uid FROM users WHERE id = 73')
       .first<Record<string, unknown>>();
     expect(result).toEqual({ id: 73, password_hash: 'preserved-pbkdf-hash', firebase_uid: 'firebase-test-uid' });
+  });
+
+  it('rejects an unverified token for an already-linked user on provision and /me', async () => {
+    await database.prepare('INSERT INTO users (id, name, email, firebase_uid) VALUES (73, ?, ?, ?)')
+      .bind('Linked User', 'person@example.test', 'firebase-test-uid').run();
+    const token = await firebaseToken({ email_verified: false });
+
+    const provision = await request('/api/auth/provision', 'POST', {}, token);
+    const profile = await request('/api/auth/me', 'GET', undefined, token);
+    const expected = 'Verify your email address to continue using FlowBoard.';
+
+    expect(provision.status).toBe(403);
+    expect(await payload(provision)).toMatchObject({ success: false, code: 'EMAIL_VERIFICATION_REQUIRED', message: expected });
+    expect(profile.status).toBe(403);
+    expect(await payload(profile)).toMatchObject({ success: false, code: 'EMAIL_VERIFICATION_REQUIRED', message: expected });
+    expect(await database.prepare('SELECT id, firebase_uid FROM users WHERE id = 73')
+      .first<Record<string, unknown>>()).toEqual({ id: 73, firebase_uid: 'firebase-test-uid' });
+  });
+
+  it('rejects an unverified token before provisioning a new user', async () => {
+    const token = await firebaseToken({ email_verified: false });
+    const response = await request('/api/auth/provision', 'POST', {}, token);
+
+    expect(response.status).toBe(403);
+    expect(await payload(response)).toMatchObject({
+      success: false,
+      code: 'EMAIL_VERIFICATION_REQUIRED',
+      message: 'Verify your email address to continue using FlowBoard.',
+    });
+    expect(await database.prepare('SELECT COUNT(*) AS count FROM users').first<{ count: number }>())
+      .toMatchObject({ count: 0 });
   });
 
   it('rejects email and UID conflicts without merging or overwriting another user', async () => {

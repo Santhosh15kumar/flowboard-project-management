@@ -5,12 +5,21 @@
     <p class="subtitle">Bring your projects and people into focus.</p>
   </div>
 
-  @if (errorMessage()) {
-    <div class="form-alert" role="alert"><span aria-hidden="true">!</span>{{ errorMessage() }}</div>
-  }
-  @if (successMessage()) {
-    <div class="form-success" role="status">{{ successMessage() }}</div>
-  }
+  @if (registrationComplete()) {
+    <section class="registration-success" aria-labelledby="success-title" role="status" aria-live="polite">
+      <span class="success-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none"><path d="m5 12.5 4.5 4.5L19 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+      </span>
+      <h3 id="success-title">Check your email</h3>
+      <p>{{ successMessage() }}</p>
+      <p class="verification-address">We sent the verification link to <strong>{{ form.controls.email.value }}</strong>.</p>
+      <p class="verification-instruction">Verify your email address before signing in. If you do not see the message, check your spam folder.</p>
+      <a class="login-button" routerLink="/login">Go to Login</a>
+    </section>
+  } @else {
+    @if (errorMessage()) {
+      <div class="form-alert" role="alert"><span aria-hidden="true">!</span>{{ errorMessage() }}</div>
+    }
 
   <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
     <div class="field">
@@ -42,5 +51,6 @@
       @if (submitting()) { <span class="spinner" aria-hidden="true"></span><span>Creating account…</span> } @else { <span>Create account</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12m-5-5 5 5-5 5" /></svg> }
     </button>
   </form>
+  }
   <p class="switch-copy">Already have an account? <a routerLink="/login">Sign in</a></p>
 </app-auth-layout>

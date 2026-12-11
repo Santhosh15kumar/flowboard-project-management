@@ -60,6 +60,19 @@ describe('AuthService Firebase session handling', () => {
     return http.expectOne(`${API_URL}/auth/me`);
   }
 
+  async function signInWithUnverifiedEmail(): Promise<void> {
+    await auth.restoreSession();
+    const login = firstValueFrom(auth.login({ email: 'person@example.test', password: 'password' }));
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    const provision = http.expectOne(`${API_URL}/auth/provision`);
+    provision.flush({
+      success: false,
+      code: 'EMAIL_VERIFICATION_REQUIRED',
+      message: 'Verify your email address to continue using FlowBoard.',
+    }, { status: 403, statusText: 'Forbidden' });
+    await expect(login).rejects.toMatchObject({ status: 403 });
+  }
+
   beforeEach(() => {
     sessionStorage.clear();
     firebase = new FirebaseAuthClientStub();
@@ -109,13 +122,28 @@ describe('AuthService Firebase session handling', () => {
     const registration = firstValueFrom(auth.register({
       name: '  Ada Lovelace ', email: ' ADA@example.test ', password: 'long-enough-password',
     }));
-    await expect(registration).rejects.toThrow('Verify your email');
+    await expect(registration).resolves.toBeUndefined();
     expect(firebase.register).toHaveBeenCalledExactlyOnceWith('ADA@example.test', 'long-enough-password', 'Ada Lovelace');
     expect(firebase.sendVerificationEmail).toHaveBeenCalledOnce();
     expect(firebase.logout).toHaveBeenCalledOnce();
     expect(auth.status()).toBe('anonymous');
     http.expectNone(`${API_URL}/auth/provision`);
     http.expectNone(`${API_URL}/auth/me`);
+  });
+
+  it('does not complete registration when Firebase cannot send the verification email', async () => {
+    await auth.restoreSession();
+    firebase.sendVerificationEmail.mockRejectedValueOnce(Object.assign(new Error('network'), {
+      code: 'auth/network-request-failed',
+    }));
+
+    await expect(firstValueFrom(auth.register({
+      name: 'Ada Lovelace', email: 'ada@example.test', password: 'long-enough-password',
+    }))).rejects.toThrow('Your account was created, but we could not send the verification email. Please sign in to request another email.');
+    expect(firebase.register).toHaveBeenCalledOnce();
+    expect(firebase.sendVerificationEmail).toHaveBeenCalledOnce();
+    expect(firebase.logout).not.toHaveBeenCalled();
+    http.expectNone(`${API_URL}/auth/provision`);
   });
 
   it('provisions after Firebase login and loads the numeric D1 application profile', async () => {
@@ -128,6 +156,82 @@ describe('AuthService Firebase session handling', () => {
     expect(firebase.login).toHaveBeenCalledExactlyOnceWith('ada@example.test', 'password');
     http.expectNone(`${API_URL}/auth/login`);
     expect(request.request.method).toBe('GET');
+  });
+
+  it('recognizes the stable unverified-email code on login without showing it as a generic sign-in error', async () => {
+    await signInWithUnverifiedEmail();
+
+    expect(auth.status()).toBe('recovery');
+    expect(auth.recoveryReason()).toBe('emailVerification');
+    expect(auth.verificationEmail()).toBe('login-user@example.test');
+    expect(firebase.currentUser?.uid).toBe('login-user');
+    http.expectNone(`${API_URL}/auth/me`);
+  });
+
+  it('resends a verification email for the existing Firebase user', async () => {
+    await signInWithUnverifiedEmail();
+
+    await expect(firstValueFrom(auth.resendVerificationEmail())).resolves.toBeUndefined();
+    expect(firebase.sendVerificationEmail).toHaveBeenCalledOnce();
+    expect(firebase.sendVerificationEmail).toHaveBeenCalledWith(firebase.currentUser);
+    expect(auth.status()).toBe('recovery');
+  });
+
+  it('returns a friendly error when Firebase cannot resend the verification email', async () => {
+    await signInWithUnverifiedEmail();
+    firebase.sendVerificationEmail.mockRejectedValueOnce(Object.assign(new Error('rate limited'), {
+      code: 'auth/too-many-requests',
+    }));
+
+    await expect(firstValueFrom(auth.resendVerificationEmail()))
+      .rejects.toThrow('Too many attempts. Please wait a little and try again.');
+    expect(auth.status()).toBe('recovery');
+    expect(firebase.currentUser?.uid).toBe('login-user');
+  });
+
+  it('forces a fresh Firebase token and authenticates after email verification succeeds', async () => {
+    await signInWithUnverifiedEmail();
+
+    const retry = firstValueFrom(auth.retryEmailVerification());
+    const profile = await expectProfileRequest();
+    expect(firebase.getIdToken).toHaveBeenCalledWith(true);
+    profile.flush({ success: true, data: { user: { id: 33, email: 'person@example.test' } } });
+
+    await expect(retry).resolves.toEqual({ id: 33, email: 'person@example.test' });
+    expect(auth.status()).toBe('authenticated');
+    expect(auth.recoveryReason()).toBe('session');
+    expect(auth.user()?.id).toBe(33);
+  });
+
+  it('stays in verification recovery when the Worker still reports an unverified email', async () => {
+    await signInWithUnverifiedEmail();
+
+    const retry = firstValueFrom(auth.retryEmailVerification());
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    const provision = http.expectOne(`${API_URL}/auth/provision`);
+    provision.flush({ success: false, code: 'EMAIL_VERIFICATION_REQUIRED', message: 'Verify your email.' }, {
+      status: 403,
+      statusText: 'Forbidden',
+    });
+
+    await expect(retry).rejects.toMatchObject({ status: 403 });
+    expect(auth.status()).toBe('recovery');
+    expect(auth.recoveryReason()).toBe('emailVerification');
+    expect(firebase.currentUser?.uid).toBe('login-user');
+    http.expectNone(`${API_URL}/auth/me`);
+  });
+
+  it('signs out from email-verification recovery and clears the Firebase identity', async () => {
+    await signInWithUnverifiedEmail();
+    vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+
+    auth.logout();
+    await Promise.resolve();
+
+    expect(firebase.currentUser).toBeNull();
+    expect(auth.status()).toBe('anonymous');
+    expect(auth.recoveryReason()).toBe('session');
+    expect(auth.verificationEmail()).toBeNull();
   });
 
   it('keeps Firebase signed in and enters recovery when the Worker rejects profile verification', async () => {
@@ -176,10 +280,29 @@ describe('AuthService Firebase session handling', () => {
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
       return http.expectOne(`${API_URL}/auth/provision`);
     })();
-    provision.flush({ success: false, message: 'Verify email' }, { status: 403, statusText: 'Forbidden' });
+    provision.flush({
+      success: false,
+      code: 'EMAIL_VERIFICATION_REQUIRED',
+      message: 'Verify your email address to continue using FlowBoard.',
+    }, { status: 403, statusText: 'Forbidden' });
     await restoration;
     expect(auth.status()).toBe('recovery');
+    expect(auth.recoveryReason()).toBe('emailVerification');
     http.expectNone(`${API_URL}/auth/me`);
+  });
+
+  it('clears an expired Firebase session when a verification action cannot refresh it', async () => {
+    await signInWithUnverifiedEmail();
+    vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    firebase.sendVerificationEmail.mockRejectedValueOnce(Object.assign(new Error('expired'), {
+      code: 'auth/user-token-expired',
+    }));
+
+    await expect(firstValueFrom(auth.resendVerificationEmail()))
+      .rejects.toThrow('Your sign-in session expired. Sign in again to continue.');
+    expect(firebase.currentUser).toBeNull();
+    expect(auth.status()).toBe('anonymous');
+    expect(auth.recoveryReason()).toBe('session');
   });
 
   it('does not let a stale profile response replace a newer Firebase identity', async () => {

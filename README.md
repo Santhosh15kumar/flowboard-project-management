@@ -1,6 +1,6 @@
 # FlowBoard
 
-FlowBoard is a project management application for organizing projects, tracking work, assigning tasks, and keeping discussions and activity together. It has two deployment paths: the local/Docker Express + MySQL application, and a separately implemented Cloudflare Worker + D1 API with Angular static assets. The Cloudflare configuration is prepared but has **not been deployed**.
+FlowBoard is a project management application for organizing projects, tracking work, assigning tasks, and keeping discussions and activity together. The Angular frontend and Cloudflare Worker API are deployed together at the [FlowBoard live demo](https://flowboard-frontend.vasanthamanisanthoshkumar15.workers.dev). Production API requests are handled by Cloudflare Workers and stored in Cloudflare D1. A separate local/Docker execution path uses Express and MySQL; Docker deployment is not live.
 
 ## Key features
 
@@ -28,6 +28,10 @@ Screenshots are not included yet.
 The existing Angular development environment and Docker deployment target Express at `http://localhost:5000/api`; the production Cloudflare Angular build uses `/api` so assets and Worker API share one origin. Firebase ID tokens are accepted by the Cloudflare Worker, not by the unchanged Express backend. Use the combined local Wrangler workflow below for Firebase authentication. MySQL and D1 remain separate stores; MySQL users/passwords are not migrated to D1. Existing D1 users may link only after Firebase verifies the matching email; their numeric D1 IDs and password hashes are preserved.
 
 The Angular development and production environment files are already configured locally with the Firebase Web App settings. These client settings are not Firebase service-account credentials. For another Firebase project or Angular environment, copy that environment's Web App configuration from Firebase Console (**Project settings → General → Your apps**) into the appropriate Angular environment configuration. Keep its `projectId` consistent with the Worker `FIREBASE_PROJECT_ID`. Never put a service-account JSON file, private key, or other server credential in Angular source or environment files.
+
+### Authentication and email verification
+
+The production/demo path uses Firebase Email/Password authentication. Registration creates a Firebase account and sends an email-verification link. The Worker accepts only a verified Firebase ID token, then provisions or links the user's numeric application profile in D1. Angular sends the ID token with API requests; the Worker verifies it and applies the existing project/resource authorization rules. The local Express/MySQL backend retains its separate JWT and bcrypt authentication and does not accept Firebase ID tokens.
 
 ### Repository layout
 
@@ -96,7 +100,7 @@ Open `http://localhost:4200`. The development environment points to the local Ex
 
 Firebase authentication in the Angular client uses Firebase ID tokens, which the unchanged Express API does not validate. Use the combined local Wrangler flow in the Cloudflare section below for authenticated Angular development; the Express API remains available for its existing clients and local/MySQL verification.
 
-## Docker setup (local deployment/testing)
+## Docker setup (local only)
 
 Copy `.env.example` to `.env` and replace every placeholder with strong, unique values. Keep `.env` private. `API_BASE_URL=/api` makes the browser use the same-origin Nginx proxy.
 
@@ -106,7 +110,7 @@ notepad .env
 docker compose up --build -d
 ```
 
-Open `http://localhost:8081`. The unprivileged Nginx container listens on 8080; Compose binds it to host loopback port 8081. Nginx serves Angular, proxies `/api/` to Express, and applies the Angular SPA fallback. Backend and MySQL ports are not published. MySQL persists in the named `mysql_data` volume; the initialization script runs only when MySQL initializes an empty data directory.
+Open `http://localhost:8081`. The unprivileged Nginx container listens on 8080; Compose binds it to host loopback port 8081. Nginx serves Angular, proxies `/api/` to Express, and applies the Angular SPA fallback. Backend and MySQL ports are not published. MySQL persists in the named `mysql_data` volume; the initialization script runs only when MySQL initializes an empty data directory. This local Docker path is separate from the live Cloudflare demo and uses Express/MySQL authentication. Docker runtime validation has not been performed, so do not treat this configuration as a verified live deployment.
 
 Safe lifecycle commands:
 
@@ -116,11 +120,11 @@ docker compose start
 docker compose down
 ```
 
-`docker compose down -v` deletes the named database volume and its data. Do not run it when you need to preserve the database. Docker image/runtime verification is not part of this Cloudflare preflight and remains pending.
+`docker compose down -v` deletes the named database volume and its data. Do not run it when you need to preserve the database. Docker image build and runtime verification have not been performed.
 
 ## Cloudflare architecture and configuration
 
-`frontend/wrangler.jsonc` is the combined Angular + Worker deployment target. Use it for the combined local Wrangler workflow and Cloudflare deployment; `worker-api/wrangler.jsonc` is an API-only Worker configuration for Worker testing, not the combined application target:
+`frontend/wrangler.jsonc` is the combined Angular + Worker deployment target used by the live demo. Use it for the combined local Wrangler workflow and Cloudflare deployment; `worker-api/wrangler.jsonc` is an API-only Worker configuration for Worker testing, not the combined application target:
 
 - `main` points to `../worker-api/src/index.ts`.
 - `assets.directory` points to Angular's `dist/flowboard/browser` output, with SPA fallback enabled.
@@ -181,7 +185,7 @@ The combined deployment command targets `frontend/wrangler.jsonc`; run it from `
 npx.cmd wrangler deploy --config .\wrangler.jsonc
 ```
 
-No deployment has occurred.
+The production URL is [https://flowboard-frontend.vasanthamanisanthoshkumar15.workers.dev](https://flowboard-frontend.vasanthamanisanthoshkumar15.workers.dev). This documents the deployed demo target; it is not an uptime guarantee.
 
 ## API overview
 
@@ -224,7 +228,7 @@ npm.cmd test
 npm.cmd run typecheck
 ```
 
-The latest checks before this Firebase integration are historical and do not verify the current authentication changes. Re-run the commands above after configuring a Firebase test project. The Worker test suite uses an isolated local D1 test database and synthetic RS256 fixtures; it does not require Firebase secrets or remote D1.
+The commands above run the frontend unit tests/build and Worker tests/typecheck. The Worker test suite uses an isolated local D1 test database and synthetic RS256 fixtures; it does not require Firebase secrets or remote D1. The repository has unit tests but no automated end-to-end browser test suite. Manual browser verification is separate from these commands.
 
 ## Security and known limitations
 
@@ -232,9 +236,9 @@ The latest checks before this Firebase integration are historical and do not ver
 - MySQL and D1 accounts are separate. Existing MySQL users/password hashes are not migrated.
 - Project members can be added only by an existing numeric user ID; there is no user search or invitation flow.
 - Firebase ID-token signature and standard claims are validated by the Worker; D1 authorization continues to use numeric user IDs. Offline token verification does not immediately detect revocation; the short Firebase ID-token lifetime bounds the exposure.
-- The default Angular `npm start` and Docker frontend use Express and are not compatible with Firebase ID tokens until an approved Express verification bridge is designed. For Firebase authentication, use the combined local Wrangler workflow.
-- Cloudflare deployment, Firebase project configuration, production URL, and live browser/API verification are still pending. No public deployment is claimed.
+- The default Angular `npm start` and Docker frontend use Express and are not compatible with Firebase ID tokens. For Firebase authentication, use the combined local Wrangler workflow or the live Cloudflare demo.
+- Docker image/runtime validation has not been performed. The Cloudflare demo is deployed, but no uptime guarantee is made.
 
 ## Public application URL
 
-**Not deployed — URL pending successful deployment and verification.**
+**Live demo:** [https://flowboard-frontend.vasanthamanisanthoshkumar15.workers.dev](https://flowboard-frontend.vasanthamanisanthoshkumar15.workers.dev)

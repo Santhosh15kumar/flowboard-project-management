@@ -11,7 +11,7 @@ import {
   VerifiedEmailRequiredError,
 } from '../db/users.repository.js';
 
-type ApiResponse = { success: boolean; message?: string; data?: unknown };
+type ApiResponse = { success: boolean; message?: string; data?: unknown; code?: string };
 type JsonObject = Record<string, unknown>;
 
 export async function readJson(request: Request): Promise<JsonObject | null> {
@@ -62,7 +62,9 @@ export async function verifyRequestIdentity(request: Request, env: Env) {
   if (!env.FIREBASE_PROJECT_ID || env.FIREBASE_PROJECT_ID.startsWith('__SET_')) {
     throw new FirebaseVerificationUnavailableError('Firebase project configuration is missing');
   }
-  return verifyFirebaseIdToken(token, env.FIREBASE_PROJECT_ID);
+  const identity = await verifyFirebaseIdToken(token, env.FIREBASE_PROJECT_ID);
+  if (!identity.emailVerified) throw new VerifiedEmailRequiredError();
+  return identity;
 }
 
 export async function resolveApplicationUser(request: Request, env: Env): Promise<AuthClaims> {
@@ -120,7 +122,7 @@ export async function provision(request: Request, env: Env): Promise<Response> {
     }, prior || emailMatch ? 200 : 201);
   } catch (error) {
     if (error instanceof VerifiedEmailRequiredError) {
-      return json({ success: false, message: error.message }, 403);
+      return authenticationError(error);
     }
     if (error instanceof UserProvisionConflictError) {
       return json({ success: false, message: 'This Firebase account cannot be linked to the requested FlowBoard profile' }, 409);
@@ -135,6 +137,13 @@ export function authenticationError(error: unknown): Response {
   }
   if (error instanceof FirebaseTokenError) {
     return json({ success: false, message: error.message }, 401);
+  }
+  if (error instanceof VerifiedEmailRequiredError) {
+    return json({
+      success: false,
+      code: 'EMAIL_VERIFICATION_REQUIRED',
+      message: error.message,
+    }, 403);
   }
   if (error instanceof UserProvisionConflictError) {
     return json({ success: false, message: 'FlowBoard profile has not been provisioned' }, 403);

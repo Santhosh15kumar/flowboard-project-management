@@ -15,10 +15,10 @@ let taskId = 0;
 let ownerToken = '';
 let outsiderToken = '';
 
-async function tokenFor(id: number, email: string): Promise<string> {
+async function tokenFor(id: number, email: string, emailVerified = true): Promise<string> {
   const user = await db.prepare('SELECT firebase_uid FROM users WHERE id = ?').bind(id).first<{ firebase_uid: string }>();
   if (!user) throw new Error('Test user is missing Firebase UID');
-  return firebaseToken({ sub: user.firebase_uid, email }, firebaseKey);
+  return firebaseToken({ sub: user.firebase_uid, email, email_verified: emailVerified }, firebaseKey);
 }
 
 async function request(path: string, method = 'GET', body?: unknown, token = ownerToken): Promise<Response> {
@@ -258,5 +258,44 @@ describe('FlowBoard project, task, member, comment and activity APIs', () => {
     const response = await request(`/api/projects/${projectId}/tasks`, 'GET', undefined, '');
     expect(response.status).toBe(401);
     expect((await json(response)).message).toBe('Authentication token is required');
+  });
+
+  it('blocks unverified linked users across every protected API group while verified access remains available', async () => {
+    const unverifiedToken = await tokenFor(ownerId, 'owner@example.test', false);
+    const protectedPaths = [
+      '/api/auth/me',
+      '/api/dashboard/stats',
+      '/api/projects',
+      `/api/projects/${projectId}`,
+      `/api/projects/${projectId}/members`,
+      `/api/projects/${projectId}/activity`,
+      `/api/projects/${projectId}/tasks`,
+      `/api/tasks/${taskId}`,
+      `/api/projects/${projectId}/tasks/${taskId}/comments`,
+    ];
+    const expectedMessage = 'Verify your email address to continue using FlowBoard.';
+
+    for (const path of protectedPaths) {
+      const response = await request(path, 'GET', undefined, unverifiedToken);
+      expect(response.status, path).toBe(403);
+      expect(await json(response), path).toMatchObject({
+        success: false,
+        code: 'EMAIL_VERIFICATION_REQUIRED',
+        message: expectedMessage,
+      });
+    }
+
+    for (const path of [
+      '/api/auth/me',
+      '/api/dashboard/stats',
+      '/api/projects',
+      `/api/projects/${projectId}/members`,
+      `/api/projects/${projectId}/activity`,
+      `/api/projects/${projectId}/tasks`,
+      `/api/tasks/${taskId}`,
+      `/api/projects/${projectId}/tasks/${taskId}/comments`,
+    ]) {
+      expect((await request(path)).status, path).toBe(200);
+    }
   });
 });
